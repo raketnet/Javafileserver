@@ -56,9 +56,18 @@ public final class DeduplicationCoordinator implements FileStorage {
             BlobStore blobs, StorageOwnership ownership,long maxBytes,int maxConcurrent,long byteBudget) throws IOException {
         var coordinator = new DeduplicationCoordinator(tenant, repository, blobs, ownership, maxBytes,maxConcurrent,byteBudget);
         coordinator.ensureOpen();
-        for (var pending : repository.pendingUploads(tenant)) {
+        // Exclusive startup: no live uploads exist. Advance using durable operation IDs.
+        UUID cursor=null;
+        while(true) {
             coordinator.ensureOpen();
-            repository.abandon(tenant, pending.operationId());
+            var page=repository.pendingPage(tenant,cursor,256);
+            if(page.isEmpty()) break;
+            for(var pending:page) {
+                if(!tenant.equals(pending.tenant())) throw new StorageException("Unexpected recovery tenant");
+                coordinator.ensureOpen();
+                repository.abandon(tenant,pending.operationId());
+                cursor=pending.operationId();
+            }
         }
         coordinator.retryCleanup();
         return coordinator;

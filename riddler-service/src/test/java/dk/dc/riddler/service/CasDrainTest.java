@@ -24,7 +24,7 @@ class CasDrainTest {
         SharedContentRepository repo=(SharedContentRepository)java.lang.reflect.Proxy.newProxyInstance(
                 SharedContentRepository.class.getClassLoader(),new Class<?>[]{SharedContentRepository.class},
                 (proxy,method,args)->switch(method.getName()) {
-                    case "pendingUploads","pendingCleanups" -> List.of();
+                    case "pendingUploads","pendingCleanups","pendingPage","cleanupPage" -> List.of();
                     case "find" -> Optional.of(metadata);
                     case "close" -> null;
                     default -> throw new AssertionError(method.getName());

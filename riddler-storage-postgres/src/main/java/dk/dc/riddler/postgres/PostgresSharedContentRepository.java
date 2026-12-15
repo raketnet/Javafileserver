@@ -250,6 +250,17 @@ public final class PostgresSharedContentRepository implements SharedContentRepos
                 PostgresSharedContentRepository::upload,tenant.value()));
     }
 
+    @Override public List<CandidateUpload> pendingPage(TenantId tenant,UUID after,int limit) throws IOException {
+        if(limit<1) throw new IllegalArgumentException("Invalid pending page size");
+        return read(c -> {
+            String prefix="SELECT * FROM riddler_cas_operation WHERE tenant_id=? AND state='PENDING'";
+            String suffix=" ORDER BY operation_id LIMIT ?";
+            return after==null
+                    ? query(c,prefix+suffix,PostgresSharedContentRepository::upload,tenant.value(),limit)
+                    : query(c,prefix+" AND operation_id>?"+suffix,PostgresSharedContentRepository::upload,tenant.value(),after,limit);
+        });
+    }
+
     @Override public List<BlobCleanup> pendingCleanups(TenantId tenant) throws IOException {
         return read(c -> query(c,"SELECT blob_id FROM riddler_cas_blob WHERE tenant_id=? AND state='RETIRED' ORDER BY blob_id",
                 r -> new BlobCleanup(tenant,new BlobId(uuid(r,"blob_id"))),tenant.value()));

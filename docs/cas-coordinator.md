@@ -60,8 +60,8 @@ Statistics count completed, pinned and failed attempts plus failed runs. The
 coordinator cleanupBatch method serializes deletion with stream acquisition,
 checks ownership, skips pinned generations and limits physical attempts per run.
 A keyset cursor advances even when the previous generation has been deleted.
-Periodic cleanup bounds both database pages and physical attempts. Startup recovery
-still loads the pending journal; broader admission control is future work. The CAS provider starts the scheduler after recovery.
+Periodic cleanup bounds both database pages and physical attempts. Startup recovery and explicit retryCleanup now use bounded 256-row keyset pages.
+Recovery processes all pending uploads before physical cleanup; no live upload is abandoned. The CAS provider starts the scheduler after recovery.
 Shutdown waits for in-flight work and reports timeout without releasing storage.
 
 ## Failure injection
