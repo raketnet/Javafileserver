@@ -52,6 +52,7 @@ jobs:
           done
           grep -h 'closed-loop CAS Settings' benchmark-results/*.log > benchmark-results/summary.txt
           cat benchmark-results/summary.txt
+          python3 scripts/summarize-cas-metrics.py benchmark-results | tee benchmark-results/stage-summary.csv
           docker image inspect postgres:17 --format '{{.Id}}' >> benchmark-results/environment.txt
       - uses: actions/upload-artifact@v4
         if: always()

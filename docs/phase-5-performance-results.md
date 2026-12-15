@@ -50,3 +50,12 @@ overlap across workers and nested database timing, so sums are not wall time.
 No read-cache recommendation from upload-only results.
 
 Source: https://github.com/raketnet/Javafileserver/actions/runs/49584384910
+
+## Automated stage summary
+
+Run python3 scripts/summarize-cas-metrics.py benchmark-results against the
+paired scrape artifacts. It emits per-scenario stage/outcome counts, cumulative
+milliseconds and mean milliseconds for the measured window. Missing pairs,
+changed series and counter resets fail explicitly. The workflow retains raw
+scrapes alongside stage-summary.csv. Stage totals overlap; do not sum them
+into an end-to-end latency breakdown. Zero observations have no mean.
