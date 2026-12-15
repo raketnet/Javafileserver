@@ -39,6 +39,10 @@ public final class ServerLifecycle implements AutoCloseable {
         }
     }
 
+    public int port() {
+        return app.port();
+    }
+
     @Override
     public void close() throws Exception {
         if (!closed.compareAndSet(false, true)) return;

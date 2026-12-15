@@ -76,3 +76,7 @@ FileService contains transport-independent use cases and depends only on core. I
 ## HTTP composition and lifecycle
 
 Application reads configuration, discovers providers and starts ServerLifecycle. Controllers register transport-specific routes and delegate use cases to FileService. ServerLifecycle owns the Javalin instance and storage, stops HTTP before closing storage, and attempts cleanup on startup failure. The HTTP routes and deployment environment keys remain unchanged.
+
+## Automated architecture and HTTP tests
+
+ArchUnit checks dependency boundaries and package cycles. HTTP integration tests use the real Javalin server and discover both built-in providers; the filesystem provider runs in an isolated temporary directory. Programmatic server configuration supports port 0 for test isolation; environment configuration still requires a fixed valid port. CI reports Docker diagnostics and explicitly selects the Docker socket and API version for Testcontainers troubleshooting.

@@ -1,0 +1,38 @@
+package dk.dc.riddler.server;
+
+import com.tngtech.archunit.core.importer.ImportOption;
+import com.tngtech.archunit.junit.AnalyzeClasses;
+import com.tngtech.archunit.junit.ArchTest;
+import com.tngtech.archunit.lang.ArchRule;
+
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
+import static com.tngtech.archunit.library.dependencies.SlicesRuleDefinition.slices;
+
+@AnalyzeClasses(packages = "dk.dc.riddler", importOptions = ImportOption.DoNotIncludeTests.class)
+class ArchitectureTest {
+    @ArchTest static final ArchRule coreIsIndependent = noClasses()
+            .that().resideInAPackage("..core..")
+            .should().dependOnClassesThat().resideInAnyPackage("..spi..", "..service..",
+                    "..server..", "..filesystem..", "..postgres..", "io.javalin..", "java.sql..");
+
+    @ArchTest static final ArchRule serviceIsIndependent = noClasses()
+            .that().resideInAPackage("..service..")
+            .should().dependOnClassesThat().resideInAnyPackage("..server..", "..filesystem..",
+                    "..postgres..", "..spi..", "io.javalin..", "java.sql..");
+
+    @ArchTest static final ArchRule serverUsesPorts = noClasses()
+            .that().resideInAPackage("..server..")
+            .should().dependOnClassesThat().resideInAnyPackage("dk.dc.riddler.filesystem..",
+                    "dk.dc.riddler.postgres..");
+
+    @ArchTest static final ArchRule pluginsAreIndependent = noClasses()
+            .that().resideInAPackage("dk.dc.riddler.filesystem..")
+            .should().dependOnClassesThat().resideInAnyPackage("dk.dc.riddler.postgres..", "..server..", "..service..");
+
+    @ArchTest static final ArchRule postgresIsIndependent = noClasses()
+            .that().resideInAPackage("dk.dc.riddler.postgres..")
+            .should().dependOnClassesThat().resideInAnyPackage("dk.dc.riddler.filesystem..", "..server..", "..service..");
+
+    @ArchTest static final ArchRule noCycles = slices()
+            .matching("dk.dc.riddler.(*)..").should().beFreeOfCycles();
+}

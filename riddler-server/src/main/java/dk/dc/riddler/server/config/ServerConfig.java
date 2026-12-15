@@ -10,7 +10,7 @@ import java.util.Objects;
 public record ServerConfig(int port, long maxUploadBytes, String storageType,
                            StorageConfiguration storageConfiguration) {
     public ServerConfig {
-        if (port < 1 || port > 65535) throw new IllegalArgumentException("Invalid PORT");
+        if (port < 0 || port > 65535) throw new IllegalArgumentException("Invalid PORT");
         if (maxUploadBytes <= 0 || maxUploadBytes > Long.MAX_VALUE - 1048576)
             throw new IllegalArgumentException("Invalid MAX_UPLOAD_BYTES");
         Objects.requireNonNull(storageType);
@@ -26,7 +26,9 @@ public record ServerConfig(int port, long maxUploadBytes, String storageType,
         values.put("DB_USER", value(env, "DB_USER", "riddler"));
         values.put("DB_PASSWORD", value(env, "DB_PASSWORD", "riddler"));
         values.put("MAX_UPLOAD_BYTES", Long.toString(max));
-        return new ServerConfig(Integer.parseInt(value(env, "PORT", "7070")), max,
+        int port = Integer.parseInt(value(env, "PORT", "7070"));
+        if (port == 0) throw new IllegalArgumentException("Invalid PORT");
+        return new ServerConfig(port, max,
                 value(env, "STORAGE_TYPE", "filesystem").toLowerCase(Locale.ROOT),
                 new StorageConfiguration(values));
     }
