@@ -190,8 +190,9 @@ public final class DeduplicationCoordinator implements FileStorage {
             if (closeFailure != null) throw new IOException("Previous storage shutdown failed; ownership uncertain or retained",closeFailure);
             return;
         }
-        if (!readers.isEmpty()) throw new IOException("Active download streams must close first");
+        draining = true;
         admission.stopAdmission();
+        if (!readers.isEmpty()) throw new IOException("Active download streams must close first");
         if (admission.snapshot().active()!=0) throw new IOException("Active uploads must finish before shutdown; retry close");
         closed = true;
         try {
