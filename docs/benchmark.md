@@ -24,3 +24,15 @@ Use identical settings and sufficient repetitions for comparisons. Large workloa
 consume real temporary disk; choose operation counts accordingly. The harness
 does not measure allocation, database waits, peak disk, open-loop saturation,
 HTTP or mixed workloads yet. No measured baseline or speedup is claimed.
+
+## Initial CI baseline
+
+The dedicated CAS baseline workflow runs when its workflow file changes on the
+phase 5 branch. It collects nine 4 KiB workloads (1/4/16 workers, 0/50/100%
+selected duplicate payloads, 100 operations each), logs environment details,
+and uploads CSV samples and logs as an artifact. No latency threshold is imposed.
+Hosted runner results are exploratory; repeat on controlled hardware before
+claiming a speedup. This deliberately small first matrix does not cover large
+payloads, mixed workloads or open-loop arrival rates. The regular CI workflow
+remains unchanged. Manual dispatch is available once the workflow is on the
+default branch, subject to GitHub permissions.
