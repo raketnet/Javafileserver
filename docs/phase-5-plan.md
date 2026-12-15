@@ -34,6 +34,6 @@ Use open-loop load for saturation/latency measurements where practical, and
 report offered and achieved rate, errors and queueing. Closed-loop results
 must be labeled. CI smoke tests verify harness correctness, not target latency.
 
-No benchmark numbers have been collected yet. No speedup is claimed.
+Measured results are in [performance results](phase-5-performance-results.md) and [mixed workload results](cas-mixed-benchmark.md). The actual larger payload is 10 MiB. HTTP/open-loop and sustained capacity qualification remain outstanding; no universal speedup is claimed.
 Security, distributed fencing and production readiness remain later phases.
 See [ADR 0004](adr/0004-bounded-concurrency.md).

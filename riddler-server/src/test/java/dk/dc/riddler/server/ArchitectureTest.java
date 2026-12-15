@@ -45,6 +45,10 @@ class ArchitectureTest {
             .or().haveFullyQualifiedName("dk.dc.riddler.service.CleanupProcessor")
             .should().notBePublic();
 
+    @ArchTest static final ArchRule telemetryImplementationIsIsolated = noClasses()
+            .that().resideInAnyPackage("..core..", "..service..", "..spi..", "..postgres..", "..filesystem..", "..server..")
+            .should().dependOnClassesThat().resideInAnyPackage("io.micrometer..", "io.prometheus..");
+
     @ArchTest static final ArchRule noCycles = slices()
             .matching("dk.dc.riddler.(*)..").should().beFreeOfCycles();
 }
