@@ -1,0 +1,272 @@
+package dk.dc.riddler.postgres;
+
+import com.zaxxer.hikari.HikariConfig;
+import com.zaxxer.hikari.HikariDataSource;
+import dk.dc.riddler.core.*;
+import dk.dc.riddler.core.cas.*;
+import org.flywaydb.core.Flyway;
+
+import java.io.IOException;
+import java.sql.*;
+import java.util.*;
+
+/** Transactional CAS catalog. All writers take the same short-lived transaction lock. */
+public final class PostgresSharedContentRepository implements SharedContentRepository {
+    private static final long MUTATION_LOCK = 0x524944444C455234L;
+    private static final String RECEIPT = """
+            SELECT o.*, b.blob_id,b.size_bytes,b.checksum
+            FROM riddler_cas_operation o JOIN riddler_cas_blob b
+              ON b.tenant_id=o.tenant_id AND b.blob_id=o.published_blob_id
+            """;
+    private static final String VISIBLE = RECEIPT + """
+            JOIN riddler_cas_reference r ON r.tenant_id=o.tenant_id AND r.file_id=o.file_id
+              AND r.blob_id=b.blob_id
+            """;
+    private final HikariDataSource pool;
+
+    public PostgresSharedContentRepository(String url, String user, String password) {
+        var config = new HikariConfig();
+        config.setJdbcUrl(url);
+        config.setUsername(user);
+        config.setPassword(password);
+        config.setMaximumPoolSize(10);
+        config.setPoolName("riddler-cas");
+        pool = new HikariDataSource(config);
+        try {
+            Flyway.configure().dataSource(pool).locations("classpath:db/migration").load().migrate();
+        } catch (RuntimeException e) {
+            pool.close();
+            throw e;
+        }
+    }
+
+    @FunctionalInterface private interface Work<T> {
+        T run(Connection c) throws SQLException, IOException;
+    }
+    @FunctionalInterface private interface Mapper<T> {
+        T map(ResultSet r) throws SQLException;
+    }
+
+    private <T> T read(Work<T> work) throws IOException {
+        try (var c = pool.getConnection()) {
+            return work.run(c);
+        } catch (SQLException e) {
+            throw new StorageException("CAS read failed", e);
+        }
+    }
+
+    private <T> T mutate(Work<T> work) throws IOException {
+        try (var c = pool.getConnection()) {
+            c.setTransactionIsolation(Connection.TRANSACTION_READ_COMMITTED);
+            c.setAutoCommit(false);
+            try {
+                try (var lock = c.prepareStatement("SELECT pg_advisory_xact_lock(?)")) {
+                    lock.setLong(1, MUTATION_LOCK);
+                    lock.execute();
+                }
+                T result = work.run(c);
+                c.commit();
+                return result;
+            } catch (SQLException | IOException | RuntimeException | Error failure) {
+                try { c.rollback(); } catch (SQLException e) { failure.addSuppressed(e); }
+                throw failure;
+            }
+        } catch (SQLException e) {
+            throw new StorageException("CAS mutation failed; outcome may be unknown", e);
+        }
+    }
+
+    private static PreparedStatement statement(Connection c, String sql, Object... args) throws SQLException {
+        var s = c.prepareStatement(sql);
+        try {
+            for (int i = 0; i < args.length; i++) s.setObject(i + 1, args[i]);
+            return s;
+        } catch (SQLException | RuntimeException e) {
+            try { s.close(); } catch (SQLException cleanup) { e.addSuppressed(cleanup); }
+            throw e;
+        }
+    }
+
+    private static int update(Connection c, String sql, Object... args) throws SQLException {
+        try (var s = statement(c, sql, args)) { return s.executeUpdate(); }
+    }
+
+    private static <T> List<T> query(Connection c, String sql, Mapper<T> mapper, Object... args)
+            throws SQLException {
+        try (var s = statement(c, sql, args); var r = s.executeQuery()) {
+            var result = new ArrayList<T>();
+            while (r.next()) result.add(mapper.map(r));
+            return List.copyOf(result);
+        }
+    }
+
+    private static void one(int count) throws StorageException {
+        if (count != 1) throw new StorageException("Unexpected CAS transition count");
+    }
+
+    private static UUID uuid(ResultSet r, String field) throws SQLException {
+        return r.getObject(field, UUID.class);
+    }
+
+    private static CandidateUpload upload(ResultSet r) throws SQLException {
+        return new CandidateUpload(new TenantId(uuid(r,"tenant_id")), uuid(r,"operation_id"),
+                uuid(r,"file_id"), new BlobId(uuid(r,"candidate_id")), r.getString("name"),
+                r.getString("content_type"), r.getTimestamp("created_at").toInstant());
+    }
+
+    private static BlobReference reference(ResultSet r) throws SQLException {
+        var descriptor = new BlobDescriptor(new BlobId(uuid(r,"blob_id")), r.getLong("size_bytes"),
+                r.getString("checksum"));
+        return new BlobReference(ContentKey.from(new TenantId(uuid(r,"tenant_id")), descriptor), descriptor);
+    }
+
+    private static SharedFileMetadata metadata(ResultSet r) throws SQLException {
+        return upload(r).metadata(reference(r));
+    }
+
+    @Override public void reserve(CandidateUpload u) throws IOException {
+        mutate(c -> {
+            one(update(c, "INSERT INTO riddler_cas_blob(blob_id,tenant_id,state) VALUES (?,?,'CANDIDATE')",
+                    u.candidateId().value(), u.tenant().value()));
+            one(update(c, """
+                    INSERT INTO riddler_cas_operation(operation_id,tenant_id,file_id,candidate_id,
+                      name,content_type,created_at,state) VALUES (?,?,?,?,?,?,?,'PENDING')
+                    """, u.operationId(),u.tenant().value(),u.fileId(),u.candidateId().value(),
+                    u.name(),u.contentType(),Timestamp.from(u.createdAt())));
+            return null;
+        });
+    }
+
+    private Optional<CandidateUpload> pending(Connection c,TenantId tenant,UUID op) throws SQLException {
+        return query(c,"SELECT * FROM riddler_cas_operation WHERE tenant_id=? AND operation_id=? AND state='PENDING'",
+                PostgresSharedContentRepository::upload,tenant.value(),op).stream().findFirst();
+    }
+
+    @Override public Optional<CandidateUpload> pending(TenantId tenant,UUID op) throws IOException {
+        return read(c -> pending(c,tenant,op));
+    }
+
+    @Override public Optional<SharedFileMetadata> publication(TenantId tenant,UUID op) throws IOException {
+        return read(c -> query(c,RECEIPT+" WHERE o.tenant_id=? AND o.operation_id=? AND o.state='PUBLISHED'",
+                PostgresSharedContentRepository::metadata,tenant.value(),op).stream().findFirst());
+    }
+
+    private Optional<BlobReference> active(Connection c,ContentKey key) throws SQLException {
+        return query(c,"SELECT * FROM riddler_cas_active WHERE tenant_id=? AND checksum=? AND size_bytes=?",
+                PostgresSharedContentRepository::reference,key.tenant().value(),key.checksum(),key.size())
+                .stream().findFirst();
+    }
+
+    @Override public Optional<BlobReference> active(ContentKey key) throws IOException {
+        return read(c -> active(c,key));
+    }
+
+    private CandidateUpload requireCandidate(Connection c,TenantId tenant,UUID op,BlobDescriptor candidate)
+            throws SQLException,IOException {
+        var u = pending(c,tenant,op).orElseThrow(() -> new StorageException("Missing pending reservation"));
+        if (!u.candidateId().equals(candidate.id())) throw new StorageException("Candidate identity mismatch");
+        return u;
+    }
+
+    private PublicationResult publish(Connection c,CandidateUpload u,BlobReference winner)
+            throws SQLException,IOException {
+        one(update(c,"UPDATE riddler_cas_operation SET state='PUBLISHED',published_blob_id=? WHERE tenant_id=? AND operation_id=? AND state='PENDING'",
+                winner.blob().id().value(),u.tenant().value(),u.operationId()));
+        one(update(c,"INSERT INTO riddler_cas_reference(tenant_id,file_id,blob_id) VALUES (?,?,?)",
+                u.tenant().value(),u.fileId(),winner.blob().id().value()));
+        return new PublicationResult.Published(u.metadata(winner));
+    }
+
+    @Override public PublicationResult publishNew(TenantId tenant,UUID op,BlobDescriptor candidate) throws IOException {
+        return mutate(c -> {
+            var u = requireCandidate(c,tenant,op,candidate);
+            var key = ContentKey.from(tenant,candidate);
+            if (active(c,key).isPresent()) return new PublicationResult.Retry();
+            one(update(c,"UPDATE riddler_cas_blob SET state='ACTIVE',size_bytes=?,checksum=? WHERE tenant_id=? AND blob_id=? AND state='CANDIDATE'",
+                    candidate.size(),candidate.checksum(),tenant.value(),candidate.id().value()));
+            one(update(c,"INSERT INTO riddler_cas_active(tenant_id,checksum,size_bytes,blob_id) VALUES (?,?,?,?)",
+                    tenant.value(),key.checksum(),key.size(),candidate.id().value()));
+            return publish(c,u,new BlobReference(key,candidate));
+        });
+    }
+
+    @Override public PublicationResult attachVerified(TenantId tenant,UUID op,BlobDescriptor candidate,
+                                                       BlobReference expected) throws IOException {
+        return mutate(c -> {
+            var u = requireCandidate(c,tenant,op,candidate);
+            var key = ContentKey.from(tenant,candidate);
+            if (!key.equals(expected.key()) || candidate.id().equals(expected.blob().id()))
+                throw new StorageException("Invalid verified attachment");
+            if (!active(c,key).filter(expected::equals).isPresent()) return new PublicationResult.Retry();
+            one(update(c,"UPDATE riddler_cas_blob SET state='RETIRED',size_bytes=?,checksum=? WHERE tenant_id=? AND blob_id=? AND state='CANDIDATE'",
+                    candidate.size(),candidate.checksum(),tenant.value(),candidate.id().value()));
+            return publish(c,u,expected);
+        });
+    }
+
+    @Override public void abandon(TenantId tenant,UUID op) throws IOException {
+        mutate(c -> {
+            var pending = pending(c,tenant,op);
+            if (pending.isPresent()) {
+                one(update(c,"UPDATE riddler_cas_operation SET state='ABANDONED' WHERE tenant_id=? AND operation_id=? AND state='PENDING'",
+                        tenant.value(),op));
+                one(update(c,"UPDATE riddler_cas_blob SET state='RETIRED' WHERE tenant_id=? AND blob_id=? AND state='CANDIDATE'",
+                        tenant.value(),pending.get().candidateId().value()));
+            }
+            return null;
+        });
+    }
+
+    @Override public Optional<SharedFileMetadata> find(TenantId tenant,UUID file) throws IOException {
+        return read(c -> query(c,VISIBLE+" WHERE o.tenant_id=? AND o.file_id=?",
+                PostgresSharedContentRepository::metadata,tenant.value(),file).stream().findFirst());
+    }
+
+    @Override public List<SharedFileMetadata> list(TenantId tenant,int limit,int offset) throws IOException {
+        if (limit < 0 || offset < 0) throw new IllegalArgumentException("Invalid pagination");
+        return read(c -> query(c,VISIBLE+" WHERE o.tenant_id=? ORDER BY o.created_at DESC,o.file_id LIMIT ? OFFSET ?",
+                PostgresSharedContentRepository::metadata,tenant.value(),limit,offset));
+    }
+
+    @Override public boolean detach(TenantId tenant,UUID file) throws IOException {
+        return mutate(c -> {
+            var removed = query(c,"DELETE FROM riddler_cas_reference WHERE tenant_id=? AND file_id=? RETURNING blob_id",
+                    r -> uuid(r,"blob_id"),tenant.value(),file);
+            if (removed.isEmpty()) return false;
+            UUID blob = removed.getFirst();
+            int retired = update(c,"""
+                    DELETE FROM riddler_cas_active a WHERE a.tenant_id=? AND a.blob_id=?
+                    AND NOT EXISTS (SELECT 1 FROM riddler_cas_reference r
+                      WHERE r.tenant_id=a.tenant_id AND r.blob_id=a.blob_id)
+                    """,tenant.value(),blob);
+            if (retired == 1) one(update(c,"UPDATE riddler_cas_blob SET state='RETIRED' WHERE tenant_id=? AND blob_id=? AND state='ACTIVE'",
+                    tenant.value(),blob));
+            return true;
+        });
+    }
+
+    @Override public List<CandidateUpload> pendingUploads(TenantId tenant) throws IOException {
+        return read(c -> query(c,"SELECT * FROM riddler_cas_operation WHERE tenant_id=? AND state='PENDING' ORDER BY operation_id",
+                PostgresSharedContentRepository::upload,tenant.value()));
+    }
+
+    @Override public List<BlobCleanup> pendingCleanups(TenantId tenant) throws IOException {
+        return read(c -> query(c,"SELECT blob_id FROM riddler_cas_blob WHERE tenant_id=? AND state='RETIRED' ORDER BY blob_id",
+                r -> new BlobCleanup(tenant,new BlobId(uuid(r,"blob_id"))),tenant.value()));
+    }
+
+    @Override public void completeCleanup(BlobCleanup cleanup) throws IOException {
+        mutate(c -> {
+            var states = query(c,"SELECT state FROM riddler_cas_blob WHERE tenant_id=? AND blob_id=?",
+                    r -> r.getString(1),cleanup.tenant().value(),cleanup.blobId().value());
+            if (states.isEmpty()) throw new StorageException("Unknown cleanup identity");
+            if ("CLEANED".equals(states.getFirst())) return null;
+            if (!"RETIRED".equals(states.getFirst())) throw new StorageException("Blob is not retired");
+            one(update(c,"UPDATE riddler_cas_blob SET state='CLEANED' WHERE tenant_id=? AND blob_id=? AND state='RETIRED'",
+                    cleanup.tenant().value(),cleanup.blobId().value()));
+            return null;
+        });
+    }
+
+    @Override public void close() { pool.close(); }
+}
