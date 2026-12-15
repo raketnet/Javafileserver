@@ -255,6 +255,17 @@ public final class PostgresSharedContentRepository implements SharedContentRepos
                 r -> new BlobCleanup(tenant,new BlobId(uuid(r,"blob_id"))),tenant.value()));
     }
 
+    @Override public List<BlobCleanup> cleanupPage(TenantId tenant,BlobId after,int limit) throws IOException {
+        if (limit < 1) throw new IllegalArgumentException("Invalid cleanup page size");
+        return read(c -> {
+            String prefix = "SELECT blob_id FROM riddler_cas_blob WHERE tenant_id=? AND state='RETIRED'";
+            String suffix = " ORDER BY blob_id LIMIT ?";
+            Mapper<BlobCleanup> mapper = r -> new BlobCleanup(tenant,new BlobId(uuid(r,"blob_id")));
+            return after == null ? query(c,prefix+suffix,mapper,tenant.value(),limit)
+                    : query(c,prefix+" AND blob_id>?"+suffix,mapper,tenant.value(),after.value(),limit);
+        });
+    }
+
     @Override public void completeCleanup(BlobCleanup cleanup) throws IOException {
         mutate(c -> {
             var states = query(c,"SELECT state FROM riddler_cas_blob WHERE tenant_id=? AND blob_id=?",

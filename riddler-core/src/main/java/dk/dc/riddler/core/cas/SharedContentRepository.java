@@ -55,6 +55,9 @@ public interface SharedContentRepository extends AutoCloseable {
 
     List<BlobCleanup> pendingCleanups(TenantId tenant) throws IOException;
 
+    /** Ordered keyset page; after is exclusive, null starts at the beginning. */
+    List<BlobCleanup> cleanupPage(TenantId tenant, dk.dc.riddler.core.BlobId after, int limit) throws IOException;
+
     /** Caller confirms physical absence and reader drain; reject active or mismatched identities. */
     void completeCleanup(BlobCleanup cleanup) throws IOException;
 

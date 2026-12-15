@@ -23,6 +23,7 @@ public final class DeduplicationCoordinator implements FileStorage {
     private final UploadPolicy policy;
     private final Map<BlobId, Integer> readers = new HashMap<>();
     private boolean closed;
+    private IOException closeFailure;
     private BlobId cleanupCursor;
 
     private DeduplicationCoordinator(TenantId tenant, SharedContentRepository repository,
@@ -214,29 +215,19 @@ public final class DeduplicationCoordinator implements FileStorage {
 
     /**
      * Process at most batchSize cleanup attempts, rotating past pinned or failed
-     * entries. The journal snapshot is currently unbounded; physical work is not.
+     * entries. Both the journal query and physical work are bounded.
      */
     public synchronized GarbageCollector.Batch cleanupBatch(int batchSize) throws IOException {
         ensureOpen();
         if (batchSize < 1) throw new IllegalArgumentException("Invalid batch size");
-        var pending = repository.pendingCleanups(tenant);
-        if (pending.isEmpty()) {
+        var pending = repository.cleanupPage(tenant,cleanupCursor,batchSize);
+        if (pending.isEmpty() && cleanupCursor != null) {
             cleanupCursor = null;
-            return new GarbageCollector.Batch(0,0,0);
-        }
-        // Start after the last inspected identity, wrapping at the end.
-        int start = 0;
-        if (cleanupCursor != null) {
-            for (int i = 0; i < pending.size(); i++) {
-                if (pending.get(i).blobId().equals(cleanupCursor)) {
-                    start = (i + 1) % pending.size();
-                    break;
-                }
-            }
+            pending = repository.cleanupPage(tenant,null,batchSize);
         }
         int completed = 0, pinned = 0, failed = 0;
-        for (int i = 0; i < Math.min(batchSize,pending.size()); i++) {
-            var cleanup = pending.get((start+i)%pending.size());
+        for (int i = 0; i < pending.size(); i++) {
+            var cleanup = pending.get(i);
             if (!tenant.equals(cleanup.tenant())) throw new StorageException("Unexpected cleanup tenant");
             cleanupCursor = cleanup.blobId();
             if (readers.containsKey(cleanup.blobId())) {
@@ -261,12 +252,20 @@ public final class DeduplicationCoordinator implements FileStorage {
     }
 
     @Override public synchronized void close() throws IOException {
-        if (closed) return;
+        if (closed) {
+            if (closeFailure != null) throw new IOException("Previous storage shutdown failed; ownership uncertain or retained",closeFailure);
+            return;
+        }
         if (!readers.isEmpty()) throw new IOException("Active download streams must close first");
         closed = true;
-        try (repository; blobs) {
-            // Retain exclusive ownership if an adapter fails to close.
+        try {
+            try (repository; blobs) {
+                // Retain exclusive ownership if an adapter fails to close.
+            }
+            ownership.close();
+        } catch (IOException | RuntimeException failure) {
+            closeFailure = new IOException("Storage shutdown failed",failure);
+            throw failure;
         }
-        ownership.close();
     }
 }

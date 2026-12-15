@@ -292,7 +292,7 @@ for the full suite. See the [CI workflow](.github/workflows/maven.yml).
 - Composed/CAS use cooperative single-host ownership, not distributed fencing.
   Power-loss qualification and real network-partition testing remain outstanding.
 - CAS serializes coordinator operations, uses a global catalog mutation lock,
-  and currently loads the complete cleanup backlog before bounded physical work.
+  and uses bounded keyset pages for periodic cleanup (startup recovery remains unbounded).
 - CAS tenant scoping is not authentication/authorization. No TLS configuration,
   rate limiting, malware scanning or production SLA is provided by this project.
 - Legacy bytea downloads buffer data and may hold DB connections; filesystem

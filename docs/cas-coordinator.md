@@ -56,9 +56,9 @@ coordinator. Fixed delay prevents overlapping runs; failures are logged and retr
 Statistics count completed, pinned and failed attempts plus failed runs. The
 coordinator cleanupBatch method serializes deletion with stream acquisition,
 checks ownership, skips pinned generations and limits physical attempts per run.
-A rotating cursor avoids repeatedly inspecting the same retained failed entries.
-The current journal query still loads the entire retired set; database pagination
-and backpressure are future work. The CAS provider starts the scheduler after recovery.
+A keyset cursor advances even when the previous generation has been deleted.
+Periodic cleanup bounds both database pages and physical attempts. Startup recovery
+still loads the pending journal; broader admission control is future work. The CAS provider starts the scheduler after recovery.
 Shutdown waits for in-flight work and reports timeout without releasing storage.
 
 ## Failure injection
