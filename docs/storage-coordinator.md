@@ -43,3 +43,13 @@ hosts or two different roots from using the same PostgreSQL metadata namespace;
 that deployment binding must be enforced before runtime activation. On adapter close
 failure the lock is intentionally retained until process termination. No distributed
 fencing or automatic failover is provided.
+
+## Cross-adapter integration tests
+
+The dedicated riddler-integration-tests reactor module depends on real adapters
+only in test scope. ComposedStorageTest runs the shared FileStorage contract against
+PostgreSQL 17 (Testcontainers) and a temporary filesystem root. Additional tests
+reopen both adapters after seeding interrupted operations, check staging recovery,
+and execute a delete from another thread while a download and ownership are held.
+The test fixture assumes a dedicated database and root; it does not establish a
+production namespace binding or simulate a power loss. Runtime remains disabled.
