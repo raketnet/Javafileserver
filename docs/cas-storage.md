@@ -16,5 +16,5 @@ inspection; do not remove markers blindly. The composed and CAS profiles must
 not share a root or database. Legacy direct storage writers and cloned markers
 are unsupported. This is not a security boundary or distributed fencing.
 
-No automatic data migration. Offline phase 3 copy and HTTP runtime validation
-remain pending. Do not expose to untrusted clients.
+No automatic data migration. See [offline phase 3 copy](cas-migration.md).
+HTTP runtime validation remains pending. Do not expose to untrusted clients.

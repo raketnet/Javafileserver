@@ -18,3 +18,7 @@ are future design work; no unbounded retention claim is made for production.
 
 Tenant scoping is an internal invariant, not an authorization implementation.
 No provider or schema changes in this step.
+
+V7 allows a never-published abandoned file ID to be reserved again with fresh
+operation and physical IDs for offline migration. Published file IDs remain
+permanently reserved, even after deletion. Operation and physical IDs are never reused.

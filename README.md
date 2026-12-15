@@ -180,7 +180,7 @@ STORAGE_TYPE=cas java -jar "$JAR"
 Upload the same file twice: the logical UUIDs differ, but the active physical
 generation is shared after successful comparison. The unused candidate is
 deleted asynchronously. See [CAS profile](docs/cas-storage.md).
-Do not reuse a phase 3 database or root. Phase 3-to-CAS migration is not yet available.
+Do not reuse a phase 3 database or root. Phase 3-to-CAS migration uses an explicit offline snapshot copy; see [CAS migration](docs/cas-migration.md).
 
 ## HTTP API
 
@@ -286,7 +286,7 @@ for the full suite. See the [CI workflow](.github/workflows/maven.yml).
 
 - Legacy filesystem/PostgreSQL to Composed: explicit offline snapshot copy;
   see [migration guide](docs/legacy-migration.md). No destructive automatic migration.
-- Composed to CAS: pending. Never switch profiles against existing data.
+- Composed to CAS: explicit offline snapshot copy; see [CAS migration](docs/cas-migration.md). Never switch profiles against existing data.
 - Use coordinated backups of database and binary root. Do not copy namespace
   markers into another live root or run legacy writers on a dedicated namespace.
 - Composed/CAS use cooperative single-host ownership, not distributed fencing.

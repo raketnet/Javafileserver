@@ -60,6 +60,46 @@ public final class DeduplicationCoordinator implements FileStorage {
         var upload = new CandidateUpload(tenant, UUID.randomUUID(), UUID.randomUUID(), BlobId.random(),
                 name, contentType == null || contentType.isBlank() ? "application/octet-stream" : contentType,
                 Instant.now().truncatedTo(ChronoUnit.MICROS));
+        return publish(upload,input,null);
+    }
+
+    /** Offline import only; preserves logical identity and verifies source bytes. */
+    public synchronized FileRecord importLegacy(FileRecord source, InputStream input) throws IOException {
+        ensureOpen();
+        Objects.requireNonNull(source);
+        Objects.requireNonNull(input);
+        var upload = new CandidateUpload(tenant,UUID.randomUUID(),source.id(),BlobId.random(),
+                source.name(),source.contentType(),source.createdAt().truncatedTo(ChronoUnit.MICROS));
+        if (!upload.name().equals(source.name()) || source.size()<0
+                || source.checksum()==null || !source.checksum().matches("[0-9a-f]{64}"))
+            throw new StorageException("Invalid source metadata");
+        var expected = new FileRecord(source.id(),source.name(),source.contentType(),source.size(),
+                source.checksum(),upload.createdAt());
+        var existing = repository.find(tenant,source.id());
+        if (existing.isPresent()) {
+            var file = existing.get();
+            if (!file.toFileRecord().equals(expected)
+                    || blobs.find(file.reference().blob().id()).filter(file.reference().blob()::equals).isEmpty())
+                throw new StorageException("Destination differs from source: "+source.id());
+            verifySource(expected,input);
+            return expected;
+        }
+        return publish(upload,input,expected);
+    }
+
+    private void verifySource(FileRecord expected, InputStream input) throws IOException {
+        try {
+            var digest = java.security.MessageDigest.getInstance("SHA-256");
+            var stream = new java.security.DigestInputStream(policy.limit(input),digest);
+            long size = stream.transferTo(java.io.OutputStream.nullOutputStream());
+            if (size != expected.size() || !HexFormat.of().formatHex(digest.digest()).equals(expected.checksum()))
+                throw new StorageException("Source bytes differ from metadata");
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private FileRecord publish(CandidateUpload upload, InputStream input, FileRecord expected) throws IOException {
         // Unknown reservation outcomes are recovered on exclusive restart.
         repository.reserve(upload);
         try {
@@ -67,6 +107,9 @@ public final class DeduplicationCoordinator implements FileStorage {
             if (!upload.candidateId().equals(candidate.id())) {
                 throw new StorageException("Blob store returned a different candidate identity");
             }
+            if (expected != null && (candidate.size()!=expected.size()
+                    || !candidate.checksum().equals(expected.checksum())))
+                throw new StorageException("Source content does not match recorded integrity metadata");
             var key = ContentKey.from(tenant, candidate);
             for (int attempt = 0; attempt < 8; attempt++) {
                 ensureOpen();

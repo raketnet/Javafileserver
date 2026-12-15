@@ -45,28 +45,36 @@ public final class CasStorageProvider implements StorageProvider {
 
     @Override public FileStorage open(StorageConfiguration configuration) throws IOException {
         var s = Settings.read(configuration);
+        var coordinator = openOffline(configuration);
+        GarbageCollector collector = null;
+        try {
+            collector = new GarbageCollector(coordinator::cleanupBatch,s.interval(),s.batch());
+            collector.start();
+            return new ManagedStorage(coordinator,collector);
+        } catch (RuntimeException | Error failure) {
+            if (collector != null) {
+                try { collector.close(); } catch (Exception e) { failure.addSuppressed(e); throw failure; }
+            }
+            close(coordinator,failure);
+            throw failure;
+        }
+    }
+
+    /** Exclusive offline access without a maintenance worker. */
+    static DeduplicationCoordinator openOffline(StorageConfiguration configuration) throws IOException {
+        var s = Settings.read(configuration);
         var owner = FilesystemStorageOwnership.acquire(s.root());
         PostgresSharedContentRepository repo = null;
         FilesystemBlobStore blobs = null;
-        DeduplicationCoordinator coordinator = null;
-        GarbageCollector collector = null;
         try {
             UUID id = FilesystemCasNamespace.read(s.root());
             repo = s.repository();
             s.namespace().verify(id,s.tenant());
             blobs = new FilesystemBlobStore(s.root(),s.maxBytes());
             blobs.recoverStaging();
-            coordinator = DeduplicationCoordinator.recoverAndOpen(s.tenant(),repo,blobs,owner,s.maxBytes());
-            collector = new GarbageCollector(coordinator::cleanupBatch,s.interval(),s.batch());
-            collector.start();
-            return new ManagedStorage(coordinator,collector);
+            return DeduplicationCoordinator.recoverAndOpen(s.tenant(),repo,blobs,owner,s.maxBytes());
         } catch (IOException | RuntimeException | Error failure) {
-            // Do not release storage if the maintenance worker could not stop.
-            if (collector != null) {
-                try { collector.close(); } catch (Exception e) { failure.addSuppressed(e); throw failure; }
-            }
-            if (coordinator != null) close(coordinator,failure);
-            else { close(blobs,failure); close(repo,failure); close(owner,failure); }
+            close(blobs,failure); close(repo,failure); close(owner,failure);
             throw failure;
         }
     }

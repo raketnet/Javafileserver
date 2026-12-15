@@ -14,7 +14,8 @@ import java.util.UUID;
  * ownership and pins compared generations until publication returns.
  */
 public interface SharedContentRepository extends AutoCloseable {
-    /** Reject reused operation, file and physical identities. */
+    /** Reject reused operation/physical identities and pending or ever-published file IDs.
+     * A never-published abandoned logical ID may be reserved with fresh operation and blob IDs. */
     void reserve(CandidateUpload upload) throws IOException;
 
     Optional<CandidateUpload> pending(TenantId tenant, UUID operationId) throws IOException;
