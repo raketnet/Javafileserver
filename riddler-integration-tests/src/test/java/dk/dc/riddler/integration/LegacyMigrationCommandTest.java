@@ -47,6 +47,35 @@ class LegacyMigrationCommandTest {
         assertThrows(IllegalArgumentException.class, () -> LegacyMigrationCommand.copy(env));
     }
 
+    @Test void postgresSnapshotCopiesAndResumes() throws Exception {
+        try (var sourceDb = new PostgreSQLContainer<>("postgres:17")) {
+            sourceDb.start();
+            java.util.UUID id;
+            try (var source = new dk.dc.riddler.postgres.PostgresStorage(
+                    sourceDb.getJdbcUrl(), sourceDb.getUsername(), sourceDb.getPassword())) {
+                id = source.save("legacy", "text/plain", new ByteArrayInputStream(new byte[]{4, 5})).id();
+            }
+            var env = new HashMap<>(Map.ofEntries(
+                    Map.entry("STORAGE_PATH", temp.resolve("target").toString()),
+                    Map.entry("DB_URL", database.getJdbcUrl()), Map.entry("DB_USER", database.getUsername()),
+                    Map.entry("DB_PASSWORD", database.getPassword()), Map.entry("COMPOSED_SINGLE_HOST", "true"),
+                    Map.entry("SOURCE_STORAGE_TYPE", "postgres"), Map.entry("SOURCE_DB_URL", sourceDb.getJdbcUrl()),
+                    Map.entry("SOURCE_DB_USER", sourceDb.getUsername()), Map.entry("SOURCE_DB_PASSWORD", sourceDb.getPassword()),
+                    Map.entry("MIGRATION_OFFLINE_SNAPSHOT", "true")));
+            ComposedStorageProvider.initialize(new StorageConfiguration(env));
+            assertEquals(1, LegacyMigrationCommand.copy(env));
+            assertEquals(1, LegacyMigrationCommand.copy(env));
+            try (var storage = new ComposedStorageProvider().open(new StorageConfiguration(env));
+                 var input = storage.open(id)) {
+                assertArrayEquals(new byte[]{4, 5}, input.readAllBytes());
+            }
+            try (var source = new dk.dc.riddler.postgres.PostgresStorage(
+                    sourceDb.getJdbcUrl(), sourceDb.getUsername(), sourceDb.getPassword())) {
+                assertTrue(source.find(id).isPresent());
+            }
+        }
+    }
+
     @Test void rejectsSameDatabaseUrlBeforeOpeningStores() {
         var env = Map.of("MIGRATION_OFFLINE_SNAPSHOT", "true", "SOURCE_STORAGE_TYPE", "postgres",
                 "SOURCE_DB_URL", database.getJdbcUrl(), "DB_URL", database.getJdbcUrl());

@@ -38,6 +38,39 @@ class HttpIntegrationTest {
         }
     }
 
+    @Test void composedRuntimePersistsAcrossRestart() throws Exception {
+        try (var db = new org.testcontainers.containers.PostgreSQLContainer<>("postgres:17")) {
+            db.start();
+            var settings = new StorageConfiguration(Map.of(
+                    "STORAGE_PATH", root.toString(), "MAX_UPLOAD_BYTES", "3",
+                    "DB_URL", db.getJdbcUrl(), "DB_USER", db.getUsername(),
+                    "DB_PASSWORD", db.getPassword(), "COMPOSED_SINGLE_HOST", "true"));
+            var config = new ServerConfig(0, 3, "composed", settings);
+            var registry = StorageRegistry.discover(getClass().getClassLoader());
+            assertThrows(java.io.IOException.class, () -> ServerLifecycle.start(config, registry));
+            dk.dc.riddler.composed.ComposedStorageProvider.initialize(settings);
+            String location;
+            try (var server = ServerLifecycle.start(config, registry);
+                 var client = HttpClient.newHttpClient()) {
+                String base = "http://localhost:" + server.port();
+                assertEquals(200, get(client, base + "/health/ready").statusCode());
+                var response = upload(client, base, "abc");
+                assertEquals(201, response.statusCode(), response.body());
+                location = response.headers().firstValue("Location").orElseThrow();
+                assertEquals(413, upload(client, base, "abcd").statusCode());
+            }
+            try (var server = ServerLifecycle.start(config, registry);
+                 var client = HttpClient.newHttpClient()) {
+                String file = "http://localhost:" + server.port() + location;
+                assertEquals("abc", get(client, file).body());
+                assertEquals(200, get(client, file + "/metadata").statusCode());
+                assertEquals(204, client.send(HttpRequest.newBuilder(URI.create(file)).DELETE().build(),
+                        HttpResponse.BodyHandlers.ofString()).statusCode());
+                assertEquals(404, get(client, file).statusCode());
+            }
+        }
+    }
+
     private HttpResponse<String> get(HttpClient client, String url) throws Exception {
         return client.send(HttpRequest.newBuilder(URI.create(url)).GET().build(),
                 HttpResponse.BodyHandlers.ofString());
