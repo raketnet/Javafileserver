@@ -50,6 +50,8 @@ jobs:
         run: |
           docker pull chrislusf/seaweedfs:4.57
           docker image inspect --format '{{json .RepoDigests}}' chrislusf/seaweedfs:4.57 > dependency-results/seaweedfs-digest.json
+      - name: Summarize findings in CI log
+        run: python3 scripts/summarize-dependency-review.py dependency-results
       - uses: actions/upload-artifact@v4
         if: always()
         with:

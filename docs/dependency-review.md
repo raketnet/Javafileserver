@@ -28,3 +28,13 @@ References:
 - https://github.com/seaweedfs/seaweedfs
 
 Status: review workflow configured; scan results and license assessment pending.
+
+## First scan execution
+
+Run 49656553274 completed successfully; artifact 16934408335 contains raw
+reports. The image pull recorded digest
+sha256:ac75168c58bd25cb9a01ae7e41647373c53a20894ed5696f3aa2d17f12a29e6f.
+Trivy logged unsupported SBOM hash algorithms and an unknown Alpine EOL
+status. Scanner coverage is not absolute. Raw report contents have not yet
+been reviewed. A follow-up workflow prints deduplicated CVE/package/version
+findings and declared licenses to CI logs for auditable review.
