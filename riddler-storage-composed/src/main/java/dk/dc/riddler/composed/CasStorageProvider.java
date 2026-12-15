@@ -15,7 +15,7 @@ import java.util.*;
 public final class CasStorageProvider implements StorageProvider {
     @Override public String id() { return "cas"; }
 
-    private record Settings(Path root, String url, String user, String password,
+    record Settings(Path root, String url, String user, String password,
                             TenantId tenant, long maxBytes, Duration interval, int batch, int maxConcurrent, long byteBudget) {
         static Settings read(StorageConfiguration c) {
             if (!"true".equals(c.getOrDefault("CAS_SINGLE_HOST","false")))
