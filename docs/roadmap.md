@@ -3,7 +3,7 @@
 Goal: lightweight modular Java content storage engine for embedded, standalone and distributed environments.
 
 1. Foundation and reliability (completed; CI verified).
-2. Clean architecture and plugin foundation: service layer, SPI, registry, existing provider adapters, shared contract tests, Testcontainers, architecture checks.
+2. Clean architecture and plugin foundation (completed; merged): service layer, SPI, registry, existing provider adapters, shared contract tests, Testcontainers, architecture checks.
 3. Separate metadata and blob storage, including explicit publication and recovery protocol.
 4. Content-addressable storage and tenant-scoped deduplication.
 5. Storage consistency, streaming and performance.
