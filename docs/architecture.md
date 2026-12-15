@@ -71,7 +71,7 @@ The server discovers trusted providers through Java ServiceLoader. Storage adapt
 
 ## Application service
 
-FileService contains transport-independent use cases and depends only on core. It enforces upload limits even for third-party providers, normalizes pagination and exposes a closeable download handle. Upload streams remain caller-owned; the HTTP transport takes ownership of the download stream on successful handoff. The composition root owns storage lifecycle. Metadata and content are not yet atomically retrieved; phase 3 defines the consistency model.
+FileService contains transport-independent use cases and depends only on core. It enforces upload limits even for third-party providers, normalizes pagination and exposes a closeable download handle. Upload streams remain caller-owned; the HTTP transport takes ownership of the download stream on successful handoff. The composition root owns storage lifecycle. Metadata and stream acquisition remain separate calls; composed and CAS enforce journal-based publication and reader protection.
 
 ## HTTP composition and lifecycle
 
@@ -79,4 +79,13 @@ Application reads configuration, discovers providers and starts ServerLifecycle.
 
 ## Automated architecture and HTTP tests
 
-ArchUnit checks dependency boundaries and package cycles. HTTP integration tests use the real Javalin server and discover both built-in providers; the filesystem provider runs in an isolated temporary directory. Programmatic server configuration supports port 0 for test isolation; environment configuration still requires a fixed valid port. CI reports Docker diagnostics. Testcontainers 1.21.4 addresses Docker API compatibility. CI also exercises the packaged executable JAR, checks both service descriptors and performs a filesystem upload/download/delete roundtrip.
+ArchUnit checks dependency boundaries and package cycles. HTTP integration tests use the real Javalin server and discover built-in providers; the filesystem provider runs in an isolated temporary directory. Programmatic server configuration supports port 0 for test isolation; environment configuration still requires a fixed valid port. CI reports Docker diagnostics. Testcontainers 1.21.4 addresses Docker API compatibility. CI also exercises the packaged executable JAR, checks packaged provider descriptors and performs a filesystem upload/download/delete roundtrip.
+
+## Composed and CAS extensions
+
+See the [README](../README.md) for runtime and module diagrams, profile setup,
+and API examples. Phase 3 uses a transactional metadata journal and immutable
+BlobStore. Phase 4 adds a separate shared content catalog, tenant-scoped keys,
+physical reader leases and a lifecycle-managed collector. Both providers use
+explicit local ownership and persistent namespace binding. See the phase 3 and
+CAS ADRs for invariants, and [CAS runtime](cas-storage.md) for current limits.

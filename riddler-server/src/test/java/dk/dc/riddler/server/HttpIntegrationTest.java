@@ -19,7 +19,7 @@ class HttpIntegrationTest {
         var config = new ServerConfig(0, 3, "filesystem",
                 new StorageConfiguration(Map.of("STORAGE_PATH", root.toString(), "MAX_UPLOAD_BYTES", "3")));
         var registry = StorageRegistry.discover(getClass().getClassLoader());
-        assertTrue(registry.ids().containsAll(java.util.Set.of("filesystem", "postgres", "composed")));
+        assertTrue(registry.ids().containsAll(java.util.Set.of("filesystem", "postgres", "composed", "cas")));
         try (var server = ServerLifecycle.start(config, registry);
              var client = HttpClient.newHttpClient()) {
             String base = "http://localhost:" + server.port();
@@ -69,6 +69,60 @@ class HttpIntegrationTest {
                 assertEquals(404, get(client, file).statusCode());
             }
         }
+    }
+
+    @Test void casRuntimeDeduplicatesAndSurvivesRestart() throws Exception {
+        try (var db = new org.testcontainers.containers.PostgreSQLContainer<>("postgres:17")) {
+            db.start();
+            var settings = new StorageConfiguration(Map.of(
+                    "STORAGE_PATH",root.toString(),"MAX_UPLOAD_BYTES","3",
+                    "DB_URL",db.getJdbcUrl(),"DB_USER",db.getUsername(),"DB_PASSWORD",db.getPassword(),
+                    "CAS_SINGLE_HOST","true","CAS_TENANT_ID",java.util.UUID.randomUUID().toString(),
+                    "CAS_GC_INTERVAL_MS","20","CAS_GC_BATCH_SIZE","1"));
+            var config = new ServerConfig(0,3,"cas",settings);
+            var registry = StorageRegistry.discover(getClass().getClassLoader());
+            assertThrows(java.io.IOException.class,()->ServerLifecycle.start(config,registry));
+            dk.dc.riddler.composed.CasStorageProvider.initialize(settings);
+            String first,second;
+            try (var server = ServerLifecycle.start(config,registry); var client = HttpClient.newHttpClient()) {
+                String base="http://localhost:"+server.port();
+                assertEquals(200,get(client,base+"/health/ready").statusCode());
+                var a=upload(client,base,"abc"); var b=upload(client,base,"abc");
+                assertEquals(201,a.statusCode(),a.body());
+                assertEquals(201,b.statusCode(),b.body());
+                first=a.headers().firstValue("Location").orElseThrow();
+                second=b.headers().firstValue("Location").orElseThrow();
+                assertNotEquals(first,second);
+                assertEquals(413,upload(client,base,"abcd").statusCode());
+                awaitBlobCount(1);
+                assertEquals(204,client.send(HttpRequest.newBuilder(URI.create(base+first)).DELETE().build(),
+                        HttpResponse.BodyHandlers.ofString()).statusCode());
+                assertEquals(404,get(client,base+first).statusCode());
+                assertEquals("abc",get(client,base+second).body());
+            }
+            try (var server=ServerLifecycle.start(config,registry); var client=HttpClient.newHttpClient()) {
+                String base="http://localhost:"+server.port();
+                assertEquals("abc",get(client,base+second).body());
+                assertEquals(200,get(client,base+second+"/metadata").statusCode());
+                assertEquals(204,client.send(HttpRequest.newBuilder(URI.create(base+second)).DELETE().build(),
+                        HttpResponse.BodyHandlers.ofString()).statusCode());
+                awaitBlobCount(0);
+                assertEquals(404,get(client,base+second).statusCode());
+            }
+        }
+    }
+
+    private void awaitBlobCount(long expected) throws Exception {
+        long deadline=System.nanoTime()+java.util.concurrent.TimeUnit.SECONDS.toNanos(10);
+        long count;
+        do {
+            try (var files=java.nio.file.Files.list(root)) {
+                count=files.filter(p->p.getFileName().toString().endsWith(".blob")).count();
+            }
+            if(count==expected) return;
+            Thread.sleep(25);
+        } while(System.nanoTime()<deadline);
+        assertEquals(expected,count);
     }
 
     private HttpResponse<String> get(HttpClient client, String url) throws Exception {

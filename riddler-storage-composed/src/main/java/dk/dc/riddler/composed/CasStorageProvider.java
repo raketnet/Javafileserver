@@ -1,0 +1,100 @@
+package dk.dc.riddler.composed;
+
+import dk.dc.riddler.core.*;
+import dk.dc.riddler.core.cas.TenantId;
+import dk.dc.riddler.filesystem.*;
+import dk.dc.riddler.postgres.*;
+import dk.dc.riddler.service.*;
+import dk.dc.riddler.spi.*;
+import java.io.*;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.*;
+
+public final class CasStorageProvider implements StorageProvider {
+    @Override public String id() { return "cas"; }
+
+    private record Settings(Path root, String url, String user, String password,
+                            TenantId tenant, long maxBytes, Duration interval, int batch) {
+        static Settings read(StorageConfiguration c) {
+            if (!"true".equals(c.getOrDefault("CAS_SINGLE_HOST","false")))
+                throw new IllegalArgumentException("CAS requires explicit single-host acknowledgement");
+            long max = Long.parseLong(c.getOrDefault("MAX_UPLOAD_BYTES",Long.toString(UploadPolicy.DEFAULT_MAX_BYTES)));
+            new UploadPolicy(max);
+            long interval = Long.parseLong(c.getOrDefault("CAS_GC_INTERVAL_MS","5000"));
+            int batch = Integer.parseInt(c.getOrDefault("CAS_GC_BATCH_SIZE","100"));
+            if (interval < 1 || batch < 1 || batch > 10000) throw new IllegalArgumentException("Invalid CAS GC settings");
+            return new Settings(Path.of(c.require("STORAGE_PATH")),c.require("DB_URL"),c.require("DB_USER"),
+                    c.require("DB_PASSWORD"),new TenantId(UUID.fromString(c.require("CAS_TENANT_ID"))),
+                    max,Duration.ofMillis(interval),batch);
+        }
+        PostgresSharedContentRepository repository() { return new PostgresSharedContentRepository(url,user,password); }
+        PostgresCasNamespace namespace() { return new PostgresCasNamespace(url,user,password); }
+        @Override public String toString() { return "Settings[redacted]"; }
+    }
+
+    public static void initialize(StorageConfiguration configuration) throws IOException {
+        var s = Settings.read(configuration);
+        try (var owner = FilesystemStorageOwnership.acquire(s.root()); var repo = s.repository()) {
+            owner.ensureHeld();
+            UUID id = UUID.randomUUID();
+            FilesystemCasNamespace.initialize(s.root(),id);
+            s.namespace().initialize(id,s.tenant());
+        }
+    }
+
+    @Override public FileStorage open(StorageConfiguration configuration) throws IOException {
+        var s = Settings.read(configuration);
+        var coordinator = openOffline(configuration);
+        GarbageCollector collector = null;
+        try {
+            collector = new GarbageCollector(coordinator::cleanupBatch,s.interval(),s.batch());
+            collector.start();
+            return new ManagedStorage(coordinator,collector);
+        } catch (RuntimeException | Error failure) {
+            if (collector != null) {
+                try { collector.close(); } catch (Exception e) { failure.addSuppressed(e); throw failure; }
+            }
+            close(coordinator,failure);
+            throw failure;
+        }
+    }
+
+    /** Exclusive offline access without a maintenance worker. */
+    static DeduplicationCoordinator openOffline(StorageConfiguration configuration) throws IOException {
+        var s = Settings.read(configuration);
+        var owner = FilesystemStorageOwnership.acquire(s.root());
+        PostgresSharedContentRepository repo = null;
+        FilesystemBlobStore blobs = null;
+        try {
+            UUID id = FilesystemCasNamespace.read(s.root());
+            repo = s.repository();
+            s.namespace().verify(id,s.tenant());
+            blobs = new FilesystemBlobStore(s.root(),s.maxBytes());
+            blobs.recoverStaging();
+            return DeduplicationCoordinator.recoverAndOpen(s.tenant(),repo,blobs,owner,s.maxBytes());
+        } catch (IOException | RuntimeException | Error failure) {
+            close(blobs,failure); close(repo,failure); close(owner,failure);
+            throw failure;
+        }
+    }
+
+    private static void close(AutoCloseable resource,Throwable failure) {
+        if (resource != null) try { resource.close(); } catch (Exception e) { failure.addSuppressed(e); }
+    }
+
+    private record ManagedStorage(DeduplicationCoordinator coordinator, GarbageCollector collector)
+            implements FileStorage {
+        @Override public FileRecord save(String n,String t,InputStream in) throws IOException { return coordinator.save(n,t,in); }
+        @Override public Optional<FileRecord> find(UUID id) throws IOException { return coordinator.find(id); }
+        @Override public List<FileRecord> list(int limit,int offset) throws IOException { return coordinator.list(limit,offset); }
+        @Override public InputStream open(UUID id) throws IOException { return coordinator.open(id); }
+        @Override public boolean delete(UUID id) throws IOException { return coordinator.delete(id); }
+        @Override public void close() throws IOException { collector.close(); coordinator.close(); }
+    }
+
+    public static void main(String[] args) throws IOException {
+        if (args.length != 1 || !"initialize".equals(args[0])) throw new IllegalArgumentException("Expected initialize");
+        initialize(new StorageConfiguration(System.getenv()));
+    }
+}

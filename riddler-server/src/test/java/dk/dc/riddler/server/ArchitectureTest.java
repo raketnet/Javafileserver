@@ -6,6 +6,7 @@ import com.tngtech.archunit.junit.ArchTest;
 import com.tngtech.archunit.lang.ArchRule;
 
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 import static com.tngtech.archunit.library.dependencies.SlicesRuleDefinition.slices;
 
 @AnalyzeClasses(packages = "dk.dc.riddler", importOptions = ImportOption.DoNotIncludeTests.class)
@@ -36,6 +37,13 @@ class ArchitectureTest {
     @ArchTest static final ArchRule compositionDoesNotDependOnServer = noClasses()
             .that().resideInAPackage("dk.dc.riddler.composed..")
             .should().dependOnClassesThat().resideInAnyPackage("..server..", "io.javalin..");
+
+    @ArchTest static final ArchRule casCollaboratorsAreInternal = classes()
+            .that().haveFullyQualifiedName("dk.dc.riddler.service.ContentVerifier")
+            .or().haveFullyQualifiedName("dk.dc.riddler.service.ReaderLeaseManager")
+            .or().haveFullyQualifiedName("dk.dc.riddler.service.UploadPublication")
+            .or().haveFullyQualifiedName("dk.dc.riddler.service.CleanupProcessor")
+            .should().notBePublic();
 
     @ArchTest static final ArchRule noCycles = slices()
             .matching("dk.dc.riddler.(*)..").should().beFreeOfCycles();

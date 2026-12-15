@@ -4,8 +4,8 @@ Goal: lightweight modular Java content storage engine for embedded, standalone a
 
 1. Foundation and reliability (completed; CI verified).
 2. Clean architecture and plugin foundation (completed; merged): service layer, SPI, registry, existing provider adapters, shared contract tests, Testcontainers, architecture checks.
-3. Separate metadata and blob storage, including explicit publication and recovery protocol.
-4. Content-addressable storage and tenant-scoped deduplication.
+3. Separate metadata and blob storage (completed; merged): composed experimental single-host provider, durable journal, namespace binding and offline migration.
+4. Content-addressable storage and tenant-scoped deduplication (design started; ADR 0003).
 5. Storage consistency, streaming and performance.
 6. S3-compatible storage adapter (evaluate SeaweedFS).
 7. Security and authorization (required before exposure to untrusted clients).
