@@ -23,6 +23,7 @@ public final class DeduplicationCoordinator implements FileStorage {
     private final UploadPolicy policy;
     private final Map<BlobId, Integer> readers = new HashMap<>();
     private boolean closed;
+    private BlobId cleanupCursor;
 
     private DeduplicationCoordinator(TenantId tenant, SharedContentRepository repository,
                                      BlobStore blobs, StorageOwnership ownership, long maxBytes) {
@@ -137,7 +138,55 @@ public final class DeduplicationCoordinator implements FileStorage {
         readers.merge(blob, 1, Integer::sum);
         return new FilterInputStream(input) {
             private boolean released;
-            @Override public synchronized void close() throws IOException {
+            /**
+     * Process at most batchSize cleanup attempts, rotating past pinned or failed
+     * entries. The journal snapshot is currently unbounded; physical work is not.
+     */
+    public synchronized GarbageCollector.Batch cleanupBatch(int batchSize) throws IOException {
+        ensureOpen();
+        if (batchSize < 1) throw new IllegalArgumentException("Invalid batch size");
+        var pending = repository.pendingCleanups(tenant);
+        if (pending.isEmpty()) {
+            cleanupCursor = null;
+            return new GarbageCollector.Batch(0,0,0);
+        }
+        // Start after the last inspected identity, wrapping at the end.
+        int start = 0;
+        if (cleanupCursor != null) {
+            for (int i = 0; i < pending.size(); i++) {
+                if (pending.get(i).blobId().equals(cleanupCursor)) {
+                    start = (i + 1) % pending.size();
+                    break;
+                }
+            }
+        }
+        int completed = 0, pinned = 0, failed = 0;
+        for (int i = 0; i < Math.min(batchSize,pending.size()); i++) {
+            var cleanup = pending.get((start+i)%pending.size());
+            if (!tenant.equals(cleanup.tenant())) throw new StorageException("Unexpected cleanup tenant");
+            cleanupCursor = cleanup.blobId();
+            if (readers.containsKey(cleanup.blobId())) {
+                pinned++;
+                continue;
+            }
+            ensureOpen();
+            try {
+                blobs.delete(cleanup.blobId());
+                ensureOpen();
+                repository.completeCleanup(cleanup);
+                completed++;
+            } catch (IOException failure) {
+                // Lost ownership must abort the batch, not merely count as a retry.
+                ensureOpen();
+                failed++;
+                System.getLogger(getClass().getName()).log(System.Logger.Level.WARNING,
+                        "CAS cleanup failed for physical generation " + cleanup.blobId(), failure);
+            }
+        }
+        return new GarbageCollector.Batch(completed,pinned,failed);
+    }
+
+    @Override public synchronized void close() throws IOException {
                 if (released) return;
                 super.close();
                 released = true;

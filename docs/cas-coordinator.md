@@ -48,3 +48,16 @@ physical generations and inaccessible foreign files, and durable cleanup after
 an injected physical delete failure. The tenant test deliberately switches
 exclusive owners sequentially; this does not authorize tenant switching in a
 production namespace. The future provider must enforce persistent tenant binding.
+
+## Periodic garbage collection
+
+GarbageCollector owns a single scheduled executor, not the storage. The composition
+root must start it after successful recovery and stop it before closing the
+coordinator. Fixed delay prevents overlapping runs; failures are logged and retried.
+Statistics count completed, pinned and failed attempts plus failed runs. The
+coordinator cleanupBatch method serializes deletion with stream acquisition,
+checks ownership, skips pinned generations and limits physical attempts per run.
+A rotating cursor avoids repeatedly inspecting the same retained failed entries.
+The current journal query still loads the entire retired set; database pagination
+and backpressure are future work. No scheduler is registered in the runtime yet.
+Shutdown waits for in-flight work and reports timeout without releasing storage.
