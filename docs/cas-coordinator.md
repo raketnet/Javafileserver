@@ -71,3 +71,12 @@ Interrupted/oversized uploads never publish. A direct cleanupBatch regression
 checks the public coordinator API, bounded attempts and physical reader pins.
 A lost successful publication response can still cause the client to see an error;
 there is no client idempotency key or exactly-once API guarantee.
+
+## Internal service structure
+
+The coordinator delegates bounded content verification to ContentVerifier,
+physical reader accounting to ReaderLeaseManager, upload transitions to
+UploadPublication and cleanup to CleanupProcessor. All collaborators are
+package-private. The coordinator monitor still guards publication, acquisition,
+retirement and cleanup; stream close releases leases using the same monitor.
+No separate transaction or concurrency boundary is introduced.

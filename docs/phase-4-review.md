@@ -23,9 +23,9 @@ physical ownership is claimed.
 - Startup recovery still materializes entire pending lists; size and monitor
   the backlog before production. A blocked upload can delay other coordinator
   operations including maintenance.
-- Refactor content verification and reader lease management into smaller
-  internal collaborators when changing concurrency, preserving the single
-  consistency boundary. Avoid splitting locks merely to reduce class size.
+- Extracted package-private content verification, reader leases, upload publication
+  and cleanup collaborators. The coordinator monitor remains the single consistency
+  boundary; no new public API or independent mutation locks.
 - Permanent receipts and physical tombstones need an explicit retention design.
 - No client idempotency, authentication, distributed fencing, actual network
   partition/power-loss qualification or coordinated restore validation.
