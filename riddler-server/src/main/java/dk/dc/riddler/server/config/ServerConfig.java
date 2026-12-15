@@ -1,0 +1,38 @@
+package dk.dc.riddler.server.config;
+
+import dk.dc.riddler.core.UploadPolicy;
+import dk.dc.riddler.spi.StorageConfiguration;
+import java.util.HashMap;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+
+public record ServerConfig(int port, long maxUploadBytes, String storageType,
+                           StorageConfiguration storageConfiguration) {
+    public ServerConfig {
+        if (port < 1 || port > 65535) throw new IllegalArgumentException("Invalid PORT");
+        if (maxUploadBytes <= 0 || maxUploadBytes > Long.MAX_VALUE - 1048576)
+            throw new IllegalArgumentException("Invalid MAX_UPLOAD_BYTES");
+        Objects.requireNonNull(storageType);
+        Objects.requireNonNull(storageConfiguration);
+    }
+
+    public static ServerConfig fromEnvironment(Map<String, String> env) {
+        long max = Long.parseLong(value(env, "MAX_UPLOAD_BYTES",
+                Long.toString(UploadPolicy.DEFAULT_MAX_BYTES)));
+        var values = new HashMap<String, String>();
+        values.put("STORAGE_PATH", value(env, "STORAGE_PATH", "./data"));
+        values.put("DB_URL", value(env, "DB_URL", "jdbc:postgresql://localhost:5432/riddler"));
+        values.put("DB_USER", value(env, "DB_USER", "riddler"));
+        values.put("DB_PASSWORD", value(env, "DB_PASSWORD", "riddler"));
+        values.put("MAX_UPLOAD_BYTES", Long.toString(max));
+        return new ServerConfig(Integer.parseInt(value(env, "PORT", "7070")), max,
+                value(env, "STORAGE_TYPE", "filesystem").toLowerCase(Locale.ROOT),
+                new StorageConfiguration(values));
+    }
+
+    private static String value(Map<String, String> env, String key, String fallback) {
+        String value = env.get(key);
+        return value == null || value.isBlank() ? fallback : value;
+    }
+}

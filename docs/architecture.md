@@ -28,7 +28,14 @@ classDiagram
   StorageProvider <|.. PostgresStorageProvider
   FilesystemStorageProvider --> FilesystemStorage
   PostgresStorageProvider --> PostgresStorage
-  Application --> FileService
+  Application --> ServerConfig
+  Application --> ServerLifecycle
+  ServerLifecycle --> FileController
+  ServerLifecycle --> HealthController
+  ServerLifecycle --> OpenApiController
+  ServerLifecycle --> ExceptionMapper
+  FileController --> FileService
+  HealthController --> FileService
   FileService --> FileStorage
   FileService --> UploadRequest
   FileService --> DownloadHandle
@@ -65,3 +72,7 @@ The server discovers trusted providers through Java ServiceLoader. Storage adapt
 ## Application service
 
 FileService contains transport-independent use cases and depends only on core. It enforces upload limits even for third-party providers, normalizes pagination and exposes a closeable download handle. Upload streams remain caller-owned; the HTTP transport takes ownership of the download stream on successful handoff. The composition root owns storage lifecycle. Metadata and content are not yet atomically retrieved; phase 3 defines the consistency model.
+
+## HTTP composition and lifecycle
+
+Application reads configuration, discovers providers and starts ServerLifecycle. Controllers register transport-specific routes and delegate use cases to FileService. ServerLifecycle owns the Javalin instance and storage, stops HTTP before closing storage, and attempts cleanup on startup failure. The HTTP routes and deployment environment keys remain unchanged.
