@@ -1,120 +1,311 @@
-# Riddler File Server — Java 21
+# Riddler — Modular Java File Storage
 
-A standalone, framework-free file storage REST service and reusable Java library. **No Spring**.
+Riddler is a standalone REST file server and embeddable Java storage engine.
+It uses Java 21, Maven, Javalin, JDBC, HikariCP and Flyway. No Spring or DI container.
 
-## Modules
+**Development status:** phases 1–3 are merged into master. This branch introduces
+experimental content-addressable storage (CAS), with tenant-scoped deduplication
+and periodic garbage collection. CAS runtime integration is under verification.
+Do not expose any profile to untrusted clients: authentication and authorization
+are not implemented.
 
-| Module | Responsibility |
-|---|---|
-| `riddler-core` | Storage API, metadata and validation |
-| `riddler-storage-filesystem` | Local disk storage and metadata |
-| `riddler-storage-postgres` | PostgreSQL `bytea` backend with Flyway |
-| `riddler-server` | Javalin HTTP server and Swagger UI |
-
-## Quick start
-
-Requires **JDK 21** and **Maven 3.9+**.
-
-```bash
-mvn clean verify
-java -jar riddler-server/target/riddler-server-3.0.0-SNAPSHOT.jar
-```
-
-The default filesystem backend stores files in `./data`. Swagger UI: **http://localhost:7070/swagger**. OpenAPI YAML: **http://localhost:7070/openapi.yaml**.
-
-PostgreSQL is provided as a persistent Docker Compose service. Copy `.env.example` to `.env` to customize credentials (development defaults are **not production secrets**).
-
-Start the database only:
-
-```bash
-docker compose up -d postgres
-```
-
-To build and run **both server and PostgreSQL in containers**:
-
-```bash
-docker compose --profile full up --build -d
-curl http://localhost:7070/health/ready
-```
-
-To run with PostgreSQL from your host JVM:
-
-```bash
-docker compose up -d
-STORAGE_TYPE=postgres DB_URL=jdbc:postgresql://localhost:5432/riddler DB_USER=riddler DB_PASSWORD=riddler java -jar riddler-server/target/riddler-server-3.0.0-SNAPSHOT.jar
-```
-
-Windows PowerShell: set environment variables with `$env:STORAGE_TYPE='postgres'` (and likewise for the DB variables) before running Java.
-
-## Example calls
-
-```bash
-curl -F "file=@example.txt" http://localhost:7070/api/v1/files
-curl 'http://localhost:7070/api/v1/files?limit=20&offset=0'
-curl -o downloaded.bin http://localhost:7070/api/v1/files/UUID
-curl http://localhost:7070/api/v1/files/UUID/metadata
-curl -X DELETE http://localhost:7070/api/v1/files/UUID
-```
-
-## Architecture
+## Architecture at a glance
 
 ```mermaid
 flowchart TD
-  Client[HTTP clients] --> API[Javalin REST API]
-  API --> Core[FileStorage interface / core]
-  Core --> FS[Filesystem backend]
-  Core --> PG[PostgreSQL backend]
-  PG --> DB[(PostgreSQL 17)]
+    Client["HTTP client"] --> Server["Javalin controllers"]
+    Server --> Service["FileService"]
+    Service --> Port["FileStorage — core port"]
+    Bootstrap["ServerLifecycle / composition root"] --> Registry["StorageRegistry / ServiceLoader"]
+    Registry --> FS["filesystem provider"]
+    Registry --> PG["postgres provider"]
+    Registry --> CP["composed provider"]
+    Registry --> CAS["cas provider"]
+    FS -. implements .-> Port
+    PG -. implements .-> Port
+    CP --> SC["StorageCoordinator"]
+    CAS --> DC["DeduplicationCoordinator"]
+    CAS --> GC["GarbageCollector"]
+    GC --> DC
+    SC -. implements .-> Port
+    DC -. implements .-> Port
+    SC --> MP["TransactionalMetadataRepository"]
+    DC --> CR["SharedContentRepository"]
+    SC --> BP["BlobStore"]
+    DC --> BP
+    MP --> DB[("PostgreSQL 17")]
+    CR --> DB
+    BP --> Disk["Immutable local blobs"]
+    FS --> Disk
+    PG --> DB
 ```
 
-## Upload sequence
+Arrows represent runtime calls and composition, not Maven dependency direction.
+Core contracts have no dependency on infrastructure or HTTP. The server discovers
+trusted plugins at startup; only the selected provider opens resources.
 
-```mermaid
-sequenceDiagram
-  participant C as Client
-  participant A as Javalin API
-  participant S as FileStorage
-  C->>A: POST /api/v1/files (multipart)
-  A->>S: save(name, type, stream)
-  S-->>A: FileRecord (UUID, size, SHA-256)
-  A-->>C: 201 Created + Location
-```
+## Storage profiles
 
-## Configuration
+| Profile | Metadata | Binary data | Characteristics |
+|---|---|---|---|
+| `filesystem` (default) | Local files | Local files | Simple, no database; legacy crash-consistency limitations |
+| `postgres` | PostgreSQL | PostgreSQL bytea | Single database; driver buffering on downloads |
+| `composed` | PostgreSQL journal | Immutable local blobs | Phase 3, explicit recovery and local ownership |
+| `cas` | PostgreSQL shared catalog | Immutable local blobs | Phase 4, deduplication and periodic cleanup; experimental |
 
-| Variable | Default | Description |
-|---|---|---|
-| `PORT` | `7070` | HTTP port |
-| `STORAGE_TYPE` | `filesystem` | `filesystem` or `postgres` |
-| `STORAGE_PATH` | `./data` | Filesystem directory |
-| `MAX_UPLOAD_BYTES` | `26214400` | Upload size limit in bytes, enforced by both storage adapters |
-| `DB_URL` | `jdbc:postgresql://localhost:5432/riddler` | JDBC URL |
-| `DB_USER` | `riddler` | Database user |
-| `DB_PASSWORD` | `riddler` | Database password; override in deployment |
+Composed and CAS require dedicated local storage roots, separate PostgreSQL
+databases, explicit offline provisioning and one active coordinator per namespace.
+They are not distributed storage or HA solutions.
 
-Embedded storage constructors enforce a 25 MiB default upload limit; overloads accept an explicit byte limit. HTTP uploads exceeding the configured limit return 413. Callers own upload streams and must close download streams.
+## Maven modules
 
-## Limitations / production hardening
-
-- PostgreSQL `bytea` downloads are currently buffered in JVM memory. Prefer filesystem backend for large files; move PostgreSQL storage to large objects or object storage if true streaming is required.
-- Filesystem listing scans metadata files; replace with an indexed catalog for very large collections.
-- Filesystem metadata and file content are separate files; a process crash can leave orphans. Add reconciliation before using in high-availability deployments.
-- Swagger UI requires internet access to fetch its CDN assets.
-- Add authentication/authorization, rate limits, malware scanning, backup/restore, metrics, integration tests, and atomic metadata handling before exposing publicly.
-- File deletion is permanent. Add retention policies if required.
-
-See [Architecture](docs/architecture.md) for design trade-offs and [API](docs/api.md) for endpoint details.
-
-## Lifecycle and recovery
-
-See [Storage lifecycle](docs/lifecycle.md) for startup, shutdown, upload commit behavior, and crash recovery limitations.
+| Module | Responsibility |
+|---|---|
+| `riddler-core` | FileStorage, metadata and blob ports, validation, CAS domain contracts |
+| `riddler-spi` | StorageProvider, configuration and ServiceLoader registry |
+| `riddler-service` | FileService, coordinators, recovery, migration and garbage collection |
+| `riddler-storage-filesystem` | Legacy filesystem, immutable blob store, local ownership and markers |
+| `riddler-storage-postgres` | Legacy bytea, metadata and CAS repositories, Flyway migrations |
+| `riddler-storage-composed` | Composed and CAS provider composition, provisioning and migration CLI |
+| `riddler-server` | Javalin REST, OpenAPI, Swagger and executable JAR |
+| `riddler-test-support` | Reusable storage and blob contract tests |
+| `riddler-integration-tests` | Cross-adapter tests with PostgreSQL and real filesystem |
 
 ```mermaid
 flowchart LR
-  Client --> Server[Javalin server]
-  Server --> Pool[HikariCP]
-  Pool --> DB[(PostgreSQL 17 container)]
-  Flyway --> DB
+    Server["server"] --> SPI["spi"]
+    Server --> Service["service"]
+    Server -. runtime .-> Adapters["filesystem / postgres / composed"]
+    SPI --> Core["core"]
+    Service --> Core
+    Adapters --> Core
+    Adapters --> SPI
+    Composed["composed composition module"] --> Service
+    Composed --> FS["filesystem"]
+    Composed --> PG["postgres"]
 ```
 
-Stop services without removing data: `docker compose --profile full down`. **Warning:** `docker compose down -v` permanently removes the database volume.
+## Quick start (local development)
+
+Requirements: JDK 21, Maven 3.9+, Docker with Compose for PostgreSQL and
+Testcontainers integration tests. Composed/CAS require a local filesystem
+supporting hard links and directory fsync (Linux is the intended environment).
+Commands below use Bash; run from the repository root.
+
+```bash
+mvn clean verify
+JAR=riddler-server/target/riddler-server-3.0.0-SNAPSHOT.jar
+STORAGE_TYPE=filesystem STORAGE_PATH=./data java -jar "$JAR"
+```
+
+The default HTTP port is 7070. Open
+[Swagger UI](http://localhost:7070/swagger) or
+[OpenAPI YAML](http://localhost:7070/openapi.yaml).
+Swagger UI loads assets from a CDN.
+
+In a second terminal:
+
+```bash
+curl -f http://localhost:7070/health/ready
+printf 'Hello Riddler\n' > example.txt
+curl -i -F "file=@example.txt" http://localhost:7070/api/v1/files
+```
+
+Use the returned Location or UUID for download and deletion. Stop the foreground
+server with Ctrl+C. For a build without executing tests use
+`mvn -DskipTests package`; this is not a verified build.
+
+### PostgreSQL profile
+
+For a fresh local development database, the Compose defaults below match the
+example environment. Existing volumes retain their original credentials.
+
+```bash
+docker compose up -d --wait postgres
+export DB_URL=jdbc:postgresql://localhost:5432/riddler
+export DB_USER=riddler
+export DB_PASSWORD=local-dev-only
+STORAGE_TYPE=postgres java -jar "$JAR"
+```
+
+Alternatively run both database and server in containers:
+
+```bash
+docker compose --profile full up --build -d
+curl -f http://localhost:7070/health/ready
+docker compose --profile full down
+```
+
+The full Compose profile runs the legacy PostgreSQL backend. It does not
+provision Composed or CAS. Copy `.env.example` to `.env` to customize Compose;
+export matching DB_* values for host JVM commands. PowerShell users can use
+`$env:STORAGE_TYPE='postgres'` and equivalent assignments before running Java.
+
+### Composed profile (phase 3)
+
+Stop existing servers first. With the local Compose database running, create a
+**new dedicated empty database** (once; default development credentials assumed).
+
+```bash
+docker compose exec -T postgres createdb -U riddler riddler_composed
+export DB_URL=jdbc:postgresql://localhost:5432/riddler_composed
+export DB_USER=riddler DB_PASSWORD=local-dev-only
+export STORAGE_PATH="$PWD/data-composed"
+export COMPOSED_SINGLE_HOST=true
+java -cp "$JAR" dk.dc.riddler.composed.ComposedStorageProvider initialize
+STORAGE_TYPE=composed java -jar "$JAR"
+```
+
+Run initialize only once, offline, with a new empty root. On subsequent starts
+use the same settings and omit initialize. See [Composed storage](docs/composed-storage.md).
+
+### CAS profile (phase 4, experimental)
+
+Use a **different dedicated empty database and root**, and retain a stable
+tenant UUID. This example uses a fixed development UUID; choose your own for
+a new namespace and do not change it on restart.
+
+```bash
+docker compose exec -T postgres createdb -U riddler riddler_cas
+export DB_URL=jdbc:postgresql://localhost:5432/riddler_cas
+export DB_USER=riddler DB_PASSWORD=local-dev-only
+export STORAGE_PATH="$PWD/data-cas"
+export CAS_SINGLE_HOST=true
+export CAS_TENANT_ID=11111111-1111-4111-8111-111111111111
+export CAS_GC_INTERVAL_MS=5000 CAS_GC_BATCH_SIZE=100
+java -cp "$JAR" dk.dc.riddler.composed.CasStorageProvider initialize
+STORAGE_TYPE=cas java -jar "$JAR"
+```
+
+Upload the same file twice: the logical UUIDs differ, but the active physical
+generation is shared after successful comparison. The unused candidate is
+deleted asynchronously. See [CAS profile](docs/cas-storage.md).
+Do not reuse a phase 3 database or root. Phase 3-to-CAS migration is not yet available.
+
+## HTTP API
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET | /health/live | Liveness |
+| GET | /health/ready | Storage readiness |
+| POST | /api/v1/files | Multipart upload (field: file) |
+| GET | /api/v1/files?limit=20&offset=0 | Paginated metadata |
+| GET | /api/v1/files/{id}/metadata | File metadata |
+| GET | /api/v1/files/{id} | Download |
+| DELETE | /api/v1/files/{id} | Delete logical file |
+
+```bash
+BASE=http://localhost:7070
+curl -i -F "file=@example.txt" "$BASE/api/v1/files"
+curl "$BASE/api/v1/files?limit=20&offset=0"
+ID=replace-with-returned-uuid
+curl "$BASE/api/v1/files/$ID/metadata"
+curl -f -o downloaded.bin "$BASE/api/v1/files/$ID"
+curl -i -X DELETE "$BASE/api/v1/files/$ID"
+```
+
+Upload returns 201 Created, a Location header and FileRecord containing UUID,
+size and SHA-256. Oversized files return 413. Downloads are attachments.
+See [API reference](docs/api.md).
+
+## CAS upload and reference lifecycle
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant A as FileService
+    participant D as DeduplicationCoordinator
+    participant R as SharedContentRepository
+    participant B as BlobStore
+    C->>A: Upload stream
+    A->>D: save
+    D->>R: Reserve candidate and file identities
+    D->>B: Write immutable candidate and compute SHA-256
+    D->>R: Find tenant content key
+    alt No active generation
+        D->>R: Atomically publish new generation and reference
+    else Matching key
+        D->>B: Compare candidate and active bytes
+        D->>R: Atomically attach verified reference
+        Note over R: Retire unused candidate
+    end
+    D-->>A: FileRecord
+    A-->>C: 201 Created
+```
+
+```mermaid
+stateDiagram-v2
+    [*] --> CANDIDATE
+    CANDIDATE --> ACTIVE: Publish new
+    CANDIDATE --> RETIRED: Duplicate or abandon
+    ACTIVE --> RETIRED: Last logical reference removed
+    RETIRED --> CLEANED: Readers drained and physical absence confirmed
+```
+
+CAS uses a tenant-scoped key (tenant UUID, SHA-256, byte length) and independent
+physical generation UUIDs. Full byte comparison precedes reuse. Reference rows
+are authoritative; physical cleanup is durable and never targets a reused UUID.
+Reader leases protect streams across logical deletions. Startup recovers pending
+operations only after exclusive ownership and namespace verification.
+
+## Configuration reference
+
+| Variable | Default | Description |
+|---|---|---|
+| PORT | 7070 | HTTP listener port |
+| STORAGE_TYPE | filesystem | filesystem / postgres / composed / cas |
+| STORAGE_PATH | ./data | Local storage directory |
+| MAX_UPLOAD_BYTES | 26214400 | Maximum upload bytes (25 MiB) |
+| DB_URL | jdbc:postgresql://localhost:5432/riddler | JDBC URL |
+| DB_USER | riddler | Database user |
+| DB_PASSWORD | riddler | JVM default; Compose default is local-dev-only |
+| COMPOSED_SINGLE_HOST | false | Explicit composed deployment acknowledgement |
+| CAS_SINGLE_HOST | false | Explicit CAS deployment acknowledgement |
+| CAS_TENANT_ID | required for CAS | Stable trusted tenant UUID |
+| CAS_GC_INTERVAL_MS | 5000 | Fixed delay between GC runs |
+| CAS_GC_BATCH_SIZE | 100 | Maximum cleanup entries inspected per run (1–10000) |
+
+Development credentials are not production secrets. Embedded callers retain
+ownership of upload streams and must close download streams.
+
+## Testing and quality
+
+```bash
+mvn clean verify
+mvn -pl riddler-core,riddler-service -am test
+mvn -pl riddler-integration-tests -am verify
+bash scripts/smoke-test.sh
+```
+
+The full test suite uses JUnit, reusable contract tests, ArchUnit, PostgreSQL 17
+via Testcontainers, real filesystem integration, HTTP tests, concurrency and
+fault injection. CI also checks the executable JAR. Docker must be available
+for the full suite. See the [CI workflow](.github/workflows/maven.yml).
+
+## Migration, backup and limitations
+
+- Legacy filesystem/PostgreSQL to Composed: explicit offline snapshot copy;
+  see [migration guide](docs/legacy-migration.md). No destructive automatic migration.
+- Composed to CAS: pending. Never switch profiles against existing data.
+- Use coordinated backups of database and binary root. Do not copy namespace
+  markers into another live root or run legacy writers on a dedicated namespace.
+- Composed/CAS use cooperative single-host ownership, not distributed fencing.
+  Power-loss qualification and real network-partition testing remain outstanding.
+- CAS serializes coordinator operations, uses a global catalog mutation lock,
+  and currently loads the complete cleanup backlog before bounded physical work.
+- CAS tenant scoping is not authentication/authorization. No TLS configuration,
+  rate limiting, malware scanning or production SLA is provided by this project.
+- Legacy bytea downloads buffer data and may hold DB connections; filesystem
+  listings scan metadata. Logical deletion is permanent.
+- Ambiguous successful uploads can return errors to clients; no exactly-once API.
+- Never use `docker compose down -v` unless you intend to destroy the database volume.
+
+## Further documentation
+
+- [Architecture and design decisions](docs/architecture.md)
+- [Storage contract](docs/storage-contract.md) and [lifecycle](docs/lifecycle.md)
+- [Phase 3 metadata/blob ADR](docs/adr/0002-metadata-blob-separation.md)
+- [CAS ADR](docs/adr/0003-content-addressable-storage.md), [core contracts](docs/cas-contracts.md),
+  [catalog](docs/cas-postgres-catalog.md), [repository](docs/cas-repository.md),
+  [coordinator](docs/cas-coordinator.md) and [runtime](docs/cas-storage.md)
+- [Roadmap](docs/roadmap.md) and [phase 3 review](docs/phase-3-review.md)

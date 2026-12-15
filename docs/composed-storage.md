@@ -20,4 +20,4 @@ Normal startup never provisions or rebinds identities. It acquires local ownersh
 reads the marker, migrates the database schema, verifies identity, recovers staging
 and journal operations, and only then returns storage to the server. An interrupted
 initialization requires operator review; no automatic deletion or repair. Use
-coordinated backups. No legacy migration yet. Not safe for untrusted clients.
+coordinated backups. Offline legacy migration is available; see [migration guide](legacy-migration.md). Not safe for untrusted clients.

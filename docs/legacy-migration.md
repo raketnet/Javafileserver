@@ -38,5 +38,4 @@ URLs. Distinct JDBC URLs can still alias the same database: the operator must
 ensure the source is a separate snapshot. Legacy constructors may mutate that
 snapshot through startup cleanup or Flyway. No credentials are passed as CLI
 arguments. Failures exit nonzero; rerun with the same frozen source after
-investigation. The filesystem command path has integration coverage; PostgreSQL
-source copying still requires end-to-end verification.
+investigation. Both filesystem and PostgreSQL command paths have integration coverage.

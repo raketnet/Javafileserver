@@ -1,4 +1,4 @@
-# Deduplication coordinator (not registered)
+# Deduplication coordinator
 
 DeduplicationCoordinator is a single-tenant FileStorage facade. It owns the
 namespace exclusively, reserves a fresh candidate before writing, streams with
@@ -15,11 +15,10 @@ Downloads retain reader leases by physical UUID across logical file deletion;
 cleanup skips pinned generations. Shutdown rejects active streams and retains
 ownership on adapter close failure.
 
-The coordinator is not wired into ServiceLoader. Startup staging recovery and
-persistent namespace/tenant binding must be enforced by the future composition
-provider. Do not mix phase 3 and CAS roots, or run multiple coordinators on one
+The experimental CAS provider wires the coordinator through ServiceLoader and
+verifies persistent namespace/tenant binding before staging and journal recovery. Do not mix phase 3 and CAS roots, or run multiple coordinators on one
 namespace. The initial implementation serializes uploads and metadata operations.
-Cleanup is explicit, not scheduled. Startup recovers only the configured tenant;
+Cleanup is scheduled by the CAS provider and can also be invoked explicitly. Startup recovers only the configured tenant;
 a future multi-tenant deployment requires a namespace-wide recovery design.
 No authorization or distributed fencing is implemented.
 
@@ -59,7 +58,7 @@ coordinator cleanupBatch method serializes deletion with stream acquisition,
 checks ownership, skips pinned generations and limits physical attempts per run.
 A rotating cursor avoids repeatedly inspecting the same retained failed entries.
 The current journal query still loads the entire retired set; database pagination
-and backpressure are future work. No scheduler is registered in the runtime yet.
+and backpressure are future work. The CAS provider starts the scheduler after recovery.
 Shutdown waits for in-flight work and reports timeout without releasing storage.
 
 ## Failure injection
