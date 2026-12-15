@@ -1,6 +1,6 @@
 # Experimental CAS-S3 composition
 
-The candidate CasS3StorageProvider is not yet registered with ServiceLoader.
+The experimental CasS3StorageProvider is registered as cas-s3 with ServiceLoader.
 The SDK client factory stays in riddler-storage-s3; composed depends on the
 adapter but imports no AWS SDK types. Existing local CAS profile is unchanged.
 
@@ -18,5 +18,17 @@ S3_PREFIX (trailing slash), S3_ACCESS_KEY, S3_SECRET_KEY, S3_ALLOW_HTTP (false).
 Remote sweep defaults: CAS_S3_RECONCILE_INTERVAL_MS=30000,
 CAS_S3_RECONCILE_BATCH_SIZE=10. SDK API timeout 30s, attempt timeout 10s.
 Shutdown stops both workers before closing coordinator resources.
-Pending recovery/CI, end-to-end provider tests, config forwarding and packaged
-registration remain gates. No production or multi-host claim.
+CI #88 passed the direct provider integration test. Server configuration and
+packaged registration are covered by the subsequent CI gate. No production or
+multi-host claim.
+
+Provision offline after creating the dedicated bucket, database and root:
+```bash
+export CAS_SINGLE_HOST=true CAS_S3_SINGLE_HOST=true
+# Set the remaining required variables described above.
+java -cp riddler-server/target/riddler-server-3.0.0-SNAPSHOT.jar dk.dc.riddler.composed.CasS3StorageProvider initialize
+STORAGE_TYPE=cas-s3 java -jar riddler-server/target/riddler-server-3.0.0-SNAPSHOT.jar
+```
+Only use trusted development deployments; HTTP API authentication is absent.
+The packaged smoke checks provider registration and the default filesystem
+profile; remote HTTP end-to-end verification is a separate gate.

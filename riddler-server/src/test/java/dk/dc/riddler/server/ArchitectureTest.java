@@ -49,6 +49,24 @@ class ArchitectureTest {
             .that().resideInAnyPackage("..core..", "..service..", "..spi..", "..postgres..", "..filesystem..", "..server..")
             .should().dependOnClassesThat().resideInAnyPackage("io.micrometer..", "io.prometheus..");
 
+    @ArchTest static final ArchRule s3SdkIsIsolated = noClasses()
+            .that().resideInAnyPackage("dk.dc.riddler.core..", "dk.dc.riddler.spi..",
+                    "dk.dc.riddler.service..", "dk.dc.riddler.server..", "dk.dc.riddler.composed..",
+                    "dk.dc.riddler.filesystem..", "dk.dc.riddler.postgres..")
+            .should().dependOnClassesThat().resideInAnyPackage("software.amazon.awssdk..");
+
+    @ArchTest static final ArchRule s3AdapterIsIndependent = noClasses()
+            .that().resideInAPackage("dk.dc.riddler.s3..")
+            .should().dependOnClassesThat().resideInAnyPackage("dk.dc.riddler.filesystem..",
+                    "dk.dc.riddler.postgres..", "dk.dc.riddler.server..", "dk.dc.riddler.service..",
+                    "dk.dc.riddler.composed..", "dk.dc.riddler.spi..");
+
+    @ArchTest static final ArchRule onlyCompositionUsesS3Adapter = noClasses()
+            .that().resideInAnyPackage("dk.dc.riddler.core..", "dk.dc.riddler.spi..",
+                    "dk.dc.riddler.service..", "dk.dc.riddler.server..",
+                    "dk.dc.riddler.filesystem..", "dk.dc.riddler.postgres..")
+            .should().dependOnClassesThat().resideInAPackage("dk.dc.riddler.s3..");
+
     @ArchTest static final ArchRule noCycles = slices()
             .matching("dk.dc.riddler.(*)..").should().beFreeOfCycles();
 }

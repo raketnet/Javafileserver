@@ -13,7 +13,7 @@ import java.nio.file.Files;
 import java.time.Duration;
 import java.util.UUID;
 
-/** Experimental remote composition; deliberately not registered until verification. */
+/** Experimental remote composition for explicitly provisioned single-host deployments. */
 public final class CasS3StorageProvider implements StorageProvider {
     @Override public String id() { return "cas-s3"; }
 
@@ -73,6 +73,11 @@ public final class CasS3StorageProvider implements StorageProvider {
             close(blobs,failure); close(repo,failure); close(owner,failure);
             throw failure;
         }
+    }
+
+    public static void main(String[] args) throws IOException {
+        if(args.length!=1 || !"initialize".equals(args[0])) throw new IllegalArgumentException("Expected initialize");
+        initialize(new StorageConfiguration(System.getenv()));
     }
 
     private static void close(AutoCloseable resource,Throwable failure) {

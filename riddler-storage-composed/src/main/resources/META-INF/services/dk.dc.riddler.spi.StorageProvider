@@ -1,2 +1,3 @@
 dk.dc.riddler.composed.ComposedStorageProvider
 dk.dc.riddler.composed.CasStorageProvider
+dk.dc.riddler.composed.CasS3StorageProvider

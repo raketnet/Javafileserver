@@ -3,6 +3,7 @@ package dk.dc.riddler.integration;
 import dk.dc.riddler.composed.CasS3StorageProvider;
 import dk.dc.riddler.composed.CasStorageProvider;
 import dk.dc.riddler.spi.StorageConfiguration;
+import dk.dc.riddler.spi.StorageRegistry;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.testcontainers.containers.GenericContainer;
@@ -51,7 +52,7 @@ class CasS3ProviderTest {
             env.put("CAS_GC_INTERVAL_MS","100");
             env.put("CAS_S3_RECONCILE_INTERVAL_MS","100");
             var config=new StorageConfiguration(env);
-            var provider=new CasS3StorageProvider();
+            var provider=StorageRegistry.discover(getClass().getClassLoader()).require("cas-s3");
             assertThrows(IOException.class,()->provider.open(config));
             CasS3StorageProvider.initialize(config);
             assertThrows(IOException.class,()->CasS3StorageProvider.initialize(config));
