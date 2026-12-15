@@ -23,8 +23,14 @@ public final class PostgresSharedContentRepository implements SharedContentRepos
               AND r.blob_id=b.blob_id
             """;
     private final HikariDataSource pool;
+    private final CasTelemetry telemetry;
 
     public PostgresSharedContentRepository(String url, String user, String password) {
+        this(url,user,password,CasTelemetry.NONE);
+    }
+
+    public PostgresSharedContentRepository(String url,String user,String password,CasTelemetry telemetry) {
+        this.telemetry=Objects.requireNonNull(telemetry);
         var config = new HikariConfig();
         config.setJdbcUrl(url);
         config.setUsername(user);
@@ -48,24 +54,34 @@ public final class PostgresSharedContentRepository implements SharedContentRepos
     }
 
     private <T> T read(Work<T> work) throws IOException {
+        long start=System.nanoTime();
+        var outcome=CasTelemetry.Outcome.FAILURE;
         try (var c = pool.getConnection()) {
-            return work.run(c);
+            T result=work.run(c);
+            outcome=CasTelemetry.Outcome.SUCCESS;
+            return result;
         } catch (SQLException e) {
             throw new StorageException("CAS read failed", e);
-        }
+        } finally { CasTelemetry.report(telemetry,CasTelemetry.Stage.DB_READ,outcome,start); }
     }
 
     private <T> T mutate(Work<T> work) throws IOException {
+        long start=System.nanoTime();
+        var outcome=CasTelemetry.Outcome.FAILURE;
         try (var c = pool.getConnection()) {
             c.setTransactionIsolation(Connection.TRANSACTION_READ_COMMITTED);
             c.setAutoCommit(false);
             try {
+                long lockStart=System.nanoTime();
+                var lockOutcome=CasTelemetry.Outcome.FAILURE;
                 try (var lock = c.prepareStatement("SELECT pg_advisory_xact_lock(?)")) {
                     lock.setLong(1, MUTATION_LOCK);
                     lock.execute();
-                }
+                    lockOutcome=CasTelemetry.Outcome.SUCCESS;
+                } finally { CasTelemetry.report(telemetry,CasTelemetry.Stage.DB_LOCK_WAIT,lockOutcome,lockStart); }
                 T result = work.run(c);
                 c.commit();
+                outcome=CasTelemetry.Outcome.SUCCESS;
                 return result;
             } catch (SQLException | IOException | RuntimeException | Error failure) {
                 try { c.rollback(); } catch (SQLException e) { failure.addSuppressed(e); }
@@ -73,7 +89,7 @@ public final class PostgresSharedContentRepository implements SharedContentRepos
             }
         } catch (SQLException e) {
             throw new StorageException("CAS mutation failed; outcome may be unknown", e);
-        }
+        } finally { CasTelemetry.report(telemetry,CasTelemetry.Stage.DB_MUTATE,outcome,start); }
     }
 
     private static PreparedStatement statement(Connection c, String sql, Object... args) throws SQLException {

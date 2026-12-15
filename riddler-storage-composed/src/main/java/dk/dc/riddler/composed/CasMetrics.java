@@ -2,6 +2,7 @@ package dk.dc.riddler.composed;
 
 import dk.dc.riddler.core.*;
 import dk.dc.riddler.service.*;
+import dk.dc.riddler.core.cas.CasTelemetry;
 import io.micrometer.core.instrument.*;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.IOException;
@@ -34,6 +35,18 @@ final class CasMetrics implements AutoCloseable {
         Gauge.builder("riddler.cas.upload.active",coordinator,c->c.uploadCapacity().active()).register(registry);
         Gauge.builder("riddler.cas.upload.reserved.bytes",coordinator,c->c.uploadCapacity().reservedBytes()).register(registry);
     }
+    static CasTelemetry telemetry(MeterRegistry registry) {
+        var timers=new java.util.EnumMap<CasTelemetry.Stage,java.util.EnumMap<CasTelemetry.Outcome,Timer>>(CasTelemetry.Stage.class);
+        for(var stage:CasTelemetry.Stage.values()) {
+            var outcomes=new java.util.EnumMap<CasTelemetry.Outcome,Timer>(CasTelemetry.Outcome.class);
+            for(var outcome:CasTelemetry.Outcome.values())
+                outcomes.put(outcome,registry.timer("riddler.cas.stage.duration","stage",stage.name().toLowerCase(java.util.Locale.ROOT),
+                        "outcome",outcome.name().toLowerCase(java.util.Locale.ROOT)));
+            timers.put(stage,outcomes);
+        }
+        return (stage,outcome,nanos)->timers.get(stage).get(outcome).record(nanos,TimeUnit.NANOSECONDS);
+    }
+
     private Timer uploadTimer(String outcome) {
         return Timer.builder("riddler.cas.upload.duration").tag("outcome",outcome)
                 .publishPercentiles(0.5,0.95,0.99).register(registry);

@@ -19,3 +19,14 @@ client operations. Reserved capacity is not actual disk occupancy. Cleanup
 attempts are not unique blobs or backlog size. Download, deduplication outcome,
 database/lock wait instrumentation and an authenticated exporter are subsequent
 work. No Spring or global registry.
+
+## Internal stage instrumentation
+
+The core CasTelemetry port has fixed stage/outcome enums and a no-op default.
+The runtime registry records candidate writes, byte comparison, DB reads,
+DB mutations and advisory lock acquisition time (including statement setup).
+Successful new publications and verified attachments are separately counted
+by timer counts; their ratio estimates acknowledged internal deduplication hits.
+Retry and ambiguous response outcomes are not counted as successful publications.
+DB timings include connection acquisition and transaction overhead; lock timing
+is not pure server-side wait time. No HTTP exporter or download metrics yet.

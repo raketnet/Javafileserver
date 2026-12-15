@@ -15,11 +15,12 @@ final class UploadPublication {
     private final ContentVerifier verifier;
     private final ReaderLeaseManager readers;
     private final OwnershipCheck ownership;
+    private final CasTelemetry telemetry;
 
     UploadPublication(TenantId tenant,SharedContentRepository repository,BlobStore blobs,
-                      UploadPolicy policy,ContentVerifier verifier,ReaderLeaseManager readers,OwnershipCheck ownership) {
+                      UploadPolicy policy,ContentVerifier verifier,ReaderLeaseManager readers,OwnershipCheck ownership,CasTelemetry telemetry) {
         this.tenant=tenant; this.repository=repository; this.blobs=blobs;
-        this.policy=policy; this.verifier=verifier; this.readers=readers; this.ownership=ownership;
+        this.policy=policy; this.verifier=verifier; this.readers=readers; this.ownership=ownership; this.telemetry=Objects.requireNonNull(telemetry);
     }
 
     FileRecord publish(CandidateUpload upload, InputStream input, FileRecord expected, Object monitor) throws IOException {
@@ -27,7 +28,7 @@ final class UploadPublication {
         ownership.check();
         repository.reserve(upload);
         try {
-            var candidate = blobs.put(upload.candidateId(), policy.limit(input));
+            var candidate = timed(CasTelemetry.Stage.CANDIDATE_WRITE,()->blobs.put(upload.candidateId(), policy.limit(input)));
             if (!upload.candidateId().equals(candidate.id())) {
                 throw new StorageException("Blob store returned a different candidate identity");
             }
@@ -42,9 +43,12 @@ final class UploadPublication {
                     ownership.check();
                     var current=repository.active(key);
                     if(current.isEmpty()) {
+                        long publicationStart=System.nanoTime();
                         var result=repository.publishNew(tenant,upload.operationId(),candidate);
-                        if(result instanceof PublicationResult.Published published)
+                        if(result instanceof PublicationResult.Published published) {
+                            CasTelemetry.report(telemetry,CasTelemetry.Stage.PUBLISH_NEW,CasTelemetry.Outcome.SUCCESS,publicationStart);
                             return published.metadata().toFileRecord();
+                        }
                         continue;
                     }
                     winner=current.get();
@@ -53,10 +57,11 @@ final class UploadPublication {
                 }
                 // No coordinator monitor or database transaction across byte comparison.
                 try(pinned) {
-                    verifier.verifyEqual(candidate,winner,pinned);
+                    timed(CasTelemetry.Stage.COMPARE,()->{ verifier.verifyEqual(candidate,winner,pinned); return null; });
                     synchronized(monitor) {
                         ownership.check();
                         // Repository checks that this exact generation is still active.
+                        long publicationStart=System.nanoTime();
                         var result=repository.attachVerified(tenant,upload.operationId(),candidate,winner);
                         if(result instanceof PublicationResult.Published published)
                             return published.metadata().toFileRecord();
@@ -76,4 +81,14 @@ final class UploadPublication {
         }
     }
 
+    @FunctionalInterface private interface Work<T> { T run() throws IOException; }
+    private <T> T timed(CasTelemetry.Stage stage,Work<T> work) throws IOException {
+        long start=System.nanoTime();
+        var outcome=CasTelemetry.Outcome.FAILURE;
+        try {
+            T result=work.run();
+            outcome=CasTelemetry.Outcome.SUCCESS;
+            return result;
+        } finally { CasTelemetry.report(telemetry,stage,outcome,start); }
+    }
 }

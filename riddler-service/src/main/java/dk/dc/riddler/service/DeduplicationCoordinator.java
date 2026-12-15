@@ -31,7 +31,7 @@ public final class DeduplicationCoordinator implements FileStorage {
     private IOException closeFailure;
 
     private DeduplicationCoordinator(TenantId tenant, SharedContentRepository repository,
-                                     BlobStore blobs, StorageOwnership ownership, long maxBytes, int maxConcurrent, long byteBudget) {
+                                     BlobStore blobs, StorageOwnership ownership, long maxBytes, int maxConcurrent, long byteBudget, CasTelemetry telemetry) {
         this.tenant = Objects.requireNonNull(tenant);
         this.repository = Objects.requireNonNull(repository);
         this.blobs = Objects.requireNonNull(blobs);
@@ -40,7 +40,7 @@ public final class DeduplicationCoordinator implements FileStorage {
         this.admission = new UploadAdmissionController(maxConcurrent,byteBudget,maxBytes);
         this.readers = new ReaderLeaseManager(this);
         this.verifier = new ContentVerifier(tenant,blobs,policy);
-        this.publication = new UploadPublication(tenant,repository,blobs,policy,verifier,readers,this::ensureOpen);
+        this.publication = new UploadPublication(tenant,repository,blobs,policy,verifier,readers,this::ensureOpen,telemetry);
         this.cleanup = new CleanupProcessor(tenant,repository,blobs,readers,this::ensureOpen);
     }
 
@@ -54,7 +54,13 @@ public final class DeduplicationCoordinator implements FileStorage {
 
     public static DeduplicationCoordinator recoverAndOpen(TenantId tenant, SharedContentRepository repository,
             BlobStore blobs, StorageOwnership ownership,long maxBytes,int maxConcurrent,long byteBudget) throws IOException {
-        var coordinator = new DeduplicationCoordinator(tenant, repository, blobs, ownership, maxBytes,maxConcurrent,byteBudget);
+        return recoverAndOpen(tenant,repository,blobs,ownership,maxBytes,maxConcurrent,byteBudget,CasTelemetry.NONE);
+    }
+
+    public static DeduplicationCoordinator recoverAndOpen(TenantId tenant, SharedContentRepository repository,
+            BlobStore blobs, StorageOwnership ownership,long maxBytes,int maxConcurrent,long byteBudget,
+            CasTelemetry telemetry) throws IOException {
+        var coordinator = new DeduplicationCoordinator(tenant, repository, blobs, ownership, maxBytes,maxConcurrent,byteBudget,telemetry);
         coordinator.ensureOpen();
         // Exclusive startup: no live uploads exist. Advance using durable operation IDs.
         UUID cursor=null;

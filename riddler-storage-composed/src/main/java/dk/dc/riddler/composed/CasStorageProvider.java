@@ -2,6 +2,8 @@ package dk.dc.riddler.composed;
 
 import dk.dc.riddler.core.*;
 import dk.dc.riddler.core.cas.TenantId;
+import dk.dc.riddler.core.cas.CasTelemetry;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import dk.dc.riddler.filesystem.*;
 import dk.dc.riddler.postgres.*;
 import dk.dc.riddler.service.*;
@@ -49,11 +51,14 @@ public final class CasStorageProvider implements StorageProvider {
 
     @Override public FileStorage open(StorageConfiguration configuration) throws IOException {
         var s = Settings.read(configuration);
-        var coordinator = openOffline(configuration);
+        var registry=new SimpleMeterRegistry();
+        DeduplicationCoordinator coordinator;
+        try { coordinator=openOffline(configuration,CasMetrics.telemetry(registry)); }
+        catch (IOException | RuntimeException | Error failure) { close(registry,failure); throw failure; }
         GarbageCollector collector = null;
         CasMetrics metrics = null;
         try {
-            metrics = new CasMetrics(coordinator);
+            metrics = new CasMetrics(coordinator,registry);
             var instrumentation = metrics;
             collector = new GarbageCollector(n -> instrumentation.cleanup(n),s.interval(),s.batch());
             collector.start();
@@ -63,24 +68,28 @@ public final class CasStorageProvider implements StorageProvider {
                 try { collector.close(); } catch (Exception e) { failure.addSuppressed(e); throw failure; }
             }
             close(coordinator,failure);
-            close(metrics,failure);
+            close(registry,failure);
             throw failure;
         }
     }
 
     /** Exclusive offline access without a maintenance worker. */
     static DeduplicationCoordinator openOffline(StorageConfiguration configuration) throws IOException {
+        return openOffline(configuration,CasTelemetry.NONE);
+    }
+
+    private static DeduplicationCoordinator openOffline(StorageConfiguration configuration,CasTelemetry telemetry) throws IOException {
         var s = Settings.read(configuration);
         var owner = FilesystemStorageOwnership.acquire(s.root());
         PostgresSharedContentRepository repo = null;
         FilesystemBlobStore blobs = null;
         try {
             UUID id = FilesystemCasNamespace.read(s.root());
-            repo = s.repository();
+            repo = new PostgresSharedContentRepository(s.url(),s.user(),s.password(),telemetry);
             s.namespace().verify(id,s.tenant());
             blobs = new FilesystemBlobStore(s.root(),s.maxBytes());
             blobs.recoverStaging();
-            return DeduplicationCoordinator.recoverAndOpen(s.tenant(),repo,blobs,owner,s.maxBytes(),s.maxConcurrent(),s.byteBudget());
+            return DeduplicationCoordinator.recoverAndOpen(s.tenant(),repo,blobs,owner,s.maxBytes(),s.maxConcurrent(),s.byteBudget(),telemetry);
         } catch (IOException | RuntimeException | Error failure) {
             close(blobs,failure); close(repo,failure); close(owner,failure);
             throw failure;
