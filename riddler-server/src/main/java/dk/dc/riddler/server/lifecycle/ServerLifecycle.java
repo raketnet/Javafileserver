@@ -6,12 +6,12 @@ import dk.dc.riddler.server.http.*;
 import dk.dc.riddler.service.FileService;
 import dk.dc.riddler.spi.StorageRegistry;
 import io.javalin.Javalin;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 public final class ServerLifecycle implements AutoCloseable {
     private final Javalin app;
     private final FileStorage storage;
-    private final AtomicBoolean closed = new AtomicBoolean();
+    private boolean stopped;
+    private boolean closed;
 
     private ServerLifecycle(Javalin app, FileStorage storage) {
         this.app = app;
@@ -44,14 +44,15 @@ public final class ServerLifecycle implements AutoCloseable {
     }
 
     @Override
-    public void close() throws Exception {
-        if (!closed.compareAndSet(false, true)) return;
-        try {
+    public synchronized void close() throws Exception {
+        if (closed) return;
+        // Never release storage while HTTP shutdown has failed.
+        if (!stopped) {
             app.stop();
-        } catch (Exception | Error failure) {
-            try { storage.close(); } catch (Exception cleanup) { failure.addSuppressed(cleanup); }
-            throw failure;
+            stopped = true;
         }
+        // A failed reader drain is retryable without restarting the HTTP server.
         storage.close();
+        closed = true;
     }
 }

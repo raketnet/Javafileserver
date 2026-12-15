@@ -13,25 +13,29 @@ class ArchitectureTest {
     @ArchTest static final ArchRule coreIsIndependent = noClasses()
             .that().resideInAPackage("..core..")
             .should().dependOnClassesThat().resideInAnyPackage("..spi..", "..service..",
-                    "..server..", "..filesystem..", "..postgres..", "io.javalin..", "java.sql..");
+                    "..server..", "..filesystem..", "..postgres..", "..composed..", "io.javalin..", "java.sql..");
 
     @ArchTest static final ArchRule serviceIsIndependent = noClasses()
             .that().resideInAPackage("..service..")
             .should().dependOnClassesThat().resideInAnyPackage("..server..", "..filesystem..",
-                    "..postgres..", "..spi..", "io.javalin..", "java.sql..");
+                    "..postgres..", "..composed..", "..spi..", "io.javalin..", "java.sql..");
 
     @ArchTest static final ArchRule serverUsesPorts = noClasses()
             .that().resideInAPackage("..server..")
             .should().dependOnClassesThat().resideInAnyPackage("dk.dc.riddler.filesystem..",
-                    "dk.dc.riddler.postgres..");
+                    "dk.dc.riddler.postgres..", "dk.dc.riddler.composed..");
 
     @ArchTest static final ArchRule pluginsAreIndependent = noClasses()
             .that().resideInAPackage("dk.dc.riddler.filesystem..")
-            .should().dependOnClassesThat().resideInAnyPackage("dk.dc.riddler.postgres..", "..server..", "..service..");
+            .should().dependOnClassesThat().resideInAnyPackage("dk.dc.riddler.postgres..", "..server..", "..service..", "..composed..");
 
     @ArchTest static final ArchRule postgresIsIndependent = noClasses()
             .that().resideInAPackage("dk.dc.riddler.postgres..")
             .should().dependOnClassesThat().resideInAnyPackage("dk.dc.riddler.filesystem..", "..server..", "..service..");
+
+    @ArchTest static final ArchRule compositionDoesNotDependOnServer = noClasses()
+            .that().resideInAPackage("dk.dc.riddler.composed..")
+            .should().dependOnClassesThat().resideInAnyPackage("..server..", "io.javalin..");
 
     @ArchTest static final ArchRule noCycles = slices()
             .matching("dk.dc.riddler.(*)..").should().beFreeOfCycles();
