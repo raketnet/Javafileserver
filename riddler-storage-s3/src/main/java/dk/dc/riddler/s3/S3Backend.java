@@ -38,8 +38,22 @@ public final class S3Backend {
                         .apiCallAttemptTimeout(Duration.ofSeconds(10))).build();
     }
 
+    /** Versioned or suspended buckets retain historical objects and violate cleanup semantics. */
+    private void verifyUnversioned(S3Client client) throws IOException {
+        try {
+            var versioning=client.getBucketVersioning(r->r.bucket(bucket));
+            if(versioning.statusAsString()!=null && !versioning.statusAsString().isBlank())
+                throw new IOException("CAS-S3 requires a bucket without versioning");
+        } catch(software.amazon.awssdk.core.exception.SdkException e) {
+            throw new IOException("Cannot verify S3 bucket versioning",e);
+        }
+    }
+
     public void initialize(UUID namespace) throws IOException {
-        try(var client=client()) { new S3Namespace(client,bucket,prefix).initialize(namespace); }
+        try(var client=client()) {
+            verifyUnversioned(client);
+            new S3Namespace(client,bucket,prefix).initialize(namespace);
+        }
     }
 
     public S3BlobStore open(UUID namespace,Path staging,long maxBytes,int concurrent,StorageOwnership owner)
@@ -47,6 +61,7 @@ public final class S3Backend {
         var client=client();
         try {
             owner.ensureHeld();
+            verifyUnversioned(client);
             new S3Namespace(client,bucket,prefix).verify(namespace);
             var store=new S3BlobStore(client,bucket,prefix,staging,maxBytes,concurrent);
             store.recoverStaging(owner);

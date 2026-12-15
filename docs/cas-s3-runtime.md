@@ -32,3 +32,8 @@ STORAGE_TYPE=cas-s3 java -jar riddler-server/target/riddler-server-3.0.0-SNAPSHO
 Only use trusted development deployments; HTTP API authentication is absent.
 The packaged smoke checks provider registration and the default filesystem
 profile; remote HTTP end-to-end verification is a separate gate.
+
+Startup and provisioning now require successful GetBucketVersioning and reject
+any nonempty versioning status, including Suspended. Credentials must permit
+this operation. Operators must prevent later changes to versioning and lifecycle
+configuration; startup validation is not continuous policy enforcement.
