@@ -132,6 +132,27 @@ class PostgresSharedContentRepositoryTest {
         }
     }
 
+    @Test void cleanupKeysetAdvancesPastRemovedCursorAndIsTenantScoped() throws Exception {
+        try(var r=repo()) {
+            for(int i=1;i<=3;i++) {
+                var u=new CandidateUpload(tenant,UUID.randomUUID(),UUID.randomUUID(),
+                        new BlobId(new UUID(0,i)),"test","text/plain",Instant.now());
+                r.reserve(u); r.abandon(tenant,u.operationId());
+            }
+            var foreign=upload(new TenantId(UUID.randomUUID()));
+            r.reserve(foreign); r.abandon(foreign.tenant(),foreign.operationId());
+            var first=r.cleanupPage(tenant,null,1);
+            assertEquals(1,first.size());
+            assertEquals(new BlobId(new UUID(0,1)),first.getFirst().blobId());
+            r.completeCleanup(first.getFirst());
+            var next=r.cleanupPage(tenant,first.getFirst().blobId(),1);
+            assertEquals(new BlobId(new UUID(0,2)),next.getFirst().blobId());
+            assertEquals(new BlobId(new UUID(0,3)),r.cleanupPage(tenant,next.getFirst().blobId(),1).getFirst().blobId());
+            assertTrue(r.cleanupPage(tenant,new BlobId(new UUID(0,3)),1).isEmpty());
+            assertThrows(IllegalArgumentException.class,()->r.cleanupPage(tenant,null,0));
+        }
+    }
+
     @Test void reservationRollbackAndConditionalAbandon() throws Exception {
         var a=upload(tenant);
         try(var r=repo()) {

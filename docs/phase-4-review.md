@@ -18,8 +18,10 @@ physical ownership is claimed.
 
 ## Remaining review gates
 
-- Validate the new keyset and shutdown behavior with regression tests.
-- Verify architecture rules and packaged provider discovery for CAS.
+- Regression tests now cover deleted keyset cursors, tenant filtering, failed
+  shutdown and failed stream close. CI must verify the new tests.
+- ArchUnit checks internal collaborator visibility; packaged smoke checks all
+  four provider descriptors. CI verification remains required.
 - Startup recovery still materializes entire pending lists; size and monitor
   the backlog before production. A blocked upload can delay other coordinator
   operations including maintenance.
