@@ -91,9 +91,28 @@ public final class StorageCoordinator implements FileStorage {
                     || !blobs.find(file.blob().id()).filter(file.blob()::equals).isPresent()) {
                 throw new StorageException("Existing destination file differs from legacy record: " + source.id());
             }
+            verifyLegacySource(expected, input);
             return expected;
         }
         return publish(intent, input, expected);
+    }
+
+    private void verifyLegacySource(FileRecord expected, InputStream input) throws IOException {
+        var digest = sha256();
+        var stream = new java.security.DigestInputStream(policy.limit(input), digest);
+        long size = stream.transferTo(java.io.OutputStream.nullOutputStream());
+        if (size != expected.size()
+                || !java.util.HexFormat.of().formatHex(digest.digest()).equals(expected.checksum())) {
+            throw new StorageException("Legacy source content changed: " + expected.id());
+        }
+    }
+
+    private static java.security.MessageDigest sha256() {
+        try {
+            return java.security.MessageDigest.getInstance("SHA-256");
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     private FileRecord publish(UploadIntent intent, InputStream input, FileRecord expected) throws IOException {
@@ -105,11 +124,13 @@ public final class StorageCoordinator implements FileStorage {
                     || !descriptor.checksum().equals(expected.checksum()))) {
                 throw new StorageException("Legacy content does not match recorded integrity metadata");
             }
+            ensureOpen();
             return metadata.publishUpload(intent.fileId(), descriptor).toFileRecord();
         } catch (IOException | RuntimeException failure) {
             // Only a confirmed pending reservation can be abandoned. A committed
             // publication must never lose its blob due to an ambiguous response.
             try {
+                ensureOpen();
                 var cleanup = metadata.abandonUpload(intent.fileId());
                 if (cleanup.isPresent()) clean(cleanup.get());
             } catch (IOException | RuntimeException compensation) {
@@ -174,6 +195,7 @@ public final class StorageCoordinator implements FileStorage {
     }
 
     private void clean(CleanupIntent cleanup) throws IOException {
+        if (ownership != null) ownership.ensureHeld();
         blobs.delete(cleanup.blobId());
         metadata.completeCleanup(cleanup);
     }

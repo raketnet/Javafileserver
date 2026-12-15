@@ -57,6 +57,21 @@ class LegacyMigrationTest {
         }
     }
 
+    @Test void retryDetectsChangedSourceEvenWhenDestinationMatchesMetadata() throws Exception {
+        var config = provision();
+        Path root = temp.resolve("source");
+        try (var source = new FilesystemStorage(root, 10);
+             var target = (StorageCoordinator) new ComposedStorageProvider().open(config)) {
+            var original = source.save("first", "text/plain", new ByteArrayInputStream(new byte[]{1}));
+            assertEquals(1, LegacyMigration.copy(source, target, 1));
+            Files.write(root.resolve(original.id() + ".bin"), new byte[]{9});
+            assertThrows(StorageException.class, () -> LegacyMigration.copy(source, target, 1));
+            try (var input = target.open(original.id())) {
+                assertArrayEquals(new byte[]{1}, input.readAllBytes());
+            }
+        }
+    }
+
     @Test void corruptSourceNeverPublishes() throws Exception {
         var config = provision();
         Path root = temp.resolve("source");

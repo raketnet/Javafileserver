@@ -28,6 +28,7 @@ class FilesystemStorageOwnershipTest {
 
     @Test void rejectsOtherProcessWhileOwned() throws Exception {
         try (var owner = FilesystemStorageOwnership.acquire(root)) {
+            assertThrows(StorageException.class, () -> FilesystemStorageOwnership.acquire(root));
             assertEquals(2, contender());
         }
         assertEquals(0, contender());

@@ -12,8 +12,8 @@ time truncated to PostgreSQL microsecond precision. Physical blob IDs are new.
 Size and checksum must match before publishing. Failed operations follow the
 existing journal recovery protocol. Retrying from the first page is safe: matching
 destination metadata and re-hashed blob are accepted; mismatches stop migration.
-For an already copied file the source bytes are not rehashed on retry. The source
-must remain frozen. No all-files transaction; successfully copied files remain
+Already copied files are revalidated against both source and destination bytes on retry.
+The source must remain frozen. No all-files transaction; successfully copied files remain
 on failure. The reported count includes already verified destination records.
 
 Only records exposed by the legacy FileStorage API are copied. Orphaned binary
