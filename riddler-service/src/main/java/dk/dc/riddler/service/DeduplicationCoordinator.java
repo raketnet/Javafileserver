@@ -26,6 +26,8 @@ public final class DeduplicationCoordinator implements FileStorage {
     private final UploadPublication publication;
     private final CleanupProcessor cleanup;
     private volatile boolean closed;
+    private volatile boolean draining;
+    private final Object shutdownMonitor = new Object();
     private IOException closeFailure;
 
     private DeduplicationCoordinator(TenantId tenant, SharedContentRepository repository,
@@ -67,9 +69,14 @@ public final class DeduplicationCoordinator implements FileStorage {
         ownership.ensureHeld();
     }
 
+    private void ensureAccepting() throws IOException {
+        ensureOpen();
+        if (draining) throw new UploadCapacityException();
+    }
+
     @Override public FileRecord save(String name, String contentType, InputStream input)
             throws IOException {
-        ensureOpen();
+        ensureAccepting();
         Objects.requireNonNull(input);
         var upload = new CandidateUpload(tenant, UUID.randomUUID(), UUID.randomUUID(), BlobId.random(),
                 name, contentType == null || contentType.isBlank() ? "application/octet-stream" : contentType,
@@ -82,7 +89,7 @@ public final class DeduplicationCoordinator implements FileStorage {
 
     /** Offline import only; preserves logical identity and verifies source bytes. */
     public synchronized FileRecord importLegacy(FileRecord source, InputStream input) throws IOException {
-        ensureOpen();
+        ensureAccepting();
         Objects.requireNonNull(source);
         Objects.requireNonNull(input);
         var upload = new CandidateUpload(tenant,UUID.randomUUID(),source.id(),BlobId.random(),
@@ -117,7 +124,7 @@ public final class DeduplicationCoordinator implements FileStorage {
     }
 
     @Override public synchronized InputStream open(UUID id) throws IOException {
-        ensureOpen();
+        ensureAccepting();
         var file = repository.find(tenant, id).orElseThrow(() -> new StoredFileNotFoundException(id));
         BlobId blob = file.reference().blob().id();
         return readers.open(blobs,blob);
@@ -136,6 +143,37 @@ public final class DeduplicationCoordinator implements FileStorage {
     public synchronized GarbageCollector.Batch cleanupBatch(int batchSize) throws IOException {
         ensureOpen();
         return cleanup.batch(batchSize);
+    }
+
+    /** Stop new uploads/readers and wait without holding the publication monitor. */
+    public void drainAndClose(java.time.Duration timeout) throws IOException {
+        Objects.requireNonNull(timeout);
+        long budget=timeout.toNanos();
+        if(budget<0) throw new IllegalArgumentException("Negative shutdown timeout");
+        synchronized(shutdownMonitor) {
+            long start=System.nanoTime();
+            synchronized(this) {
+                if(closed) { close(); return; }
+                draining=true;
+                admission.stopAdmission();
+            }
+            try {
+                long left=Math.max(0,budget-(System.nanoTime()-start));
+                if(!admission.awaitDrained(java.time.Duration.ofNanos(left)))
+                    throw new IOException("Upload drain timed out; ownership retained");
+                synchronized(this) {
+                    while(!readers.isEmpty()) {
+                        left=budget-(System.nanoTime()-start);
+                        if(left<=0) throw new IOException("Reader drain timed out; ownership retained");
+                        java.util.concurrent.TimeUnit.NANOSECONDS.timedWait(this,left);
+                    }
+                    close();
+                }
+            } catch(InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IOException("Storage drain interrupted; ownership retained",e);
+            }
+        }
     }
 
     @Override public synchronized void close() throws IOException {

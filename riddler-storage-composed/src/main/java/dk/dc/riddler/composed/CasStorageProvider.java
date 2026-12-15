@@ -94,7 +94,7 @@ public final class CasStorageProvider implements StorageProvider {
         @Override public List<FileRecord> list(int limit,int offset) throws IOException { return coordinator.list(limit,offset); }
         @Override public InputStream open(UUID id) throws IOException { return coordinator.open(id); }
         @Override public boolean delete(UUID id) throws IOException { return coordinator.delete(id); }
-        @Override public void close() throws IOException { collector.close(); coordinator.close(); }
+        @Override public void close() throws IOException { collector.close(); coordinator.drainAndClose(Duration.ofSeconds(30)); }
     }
 
     public static void main(String[] args) throws IOException {

@@ -15,5 +15,5 @@ Default limits are 32 uploads and 32 times the configured maximum file size
 CAS_UPLOAD_BYTE_BUDGET. Candidate streaming is outside the coordinator monitor;
 publication and cleanup remain serialized. Close rejects active uploads, stops
 admission and retains ownership; retry after drain. Reader-only close rejection
-retains existing behavior. A blocking timed shutdown is not implemented yet.
+retains existing behavior. Runtime shutdown now stops the GC worker and calls drainAndClose with a 30-second upload/reader drain budget. New uploads and reader acquisition are rejected during drain; timeout/interruption retains ownership and permits a retry. The budget is not a hard deadline for monitor acquisition or adapter close. Direct close retains its existing fail-fast semantics. Capacity exhaustion maps to HTTP 503 with Retry-After: 1.
 Offline import remains serialized. HTTP multipart staging is not covered.
