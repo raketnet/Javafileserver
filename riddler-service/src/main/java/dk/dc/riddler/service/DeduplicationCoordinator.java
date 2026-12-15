@@ -138,7 +138,38 @@ public final class DeduplicationCoordinator implements FileStorage {
         readers.merge(blob, 1, Integer::sum);
         return new FilterInputStream(input) {
             private boolean released;
-            /**
+            @Override public synchronized void close() throws IOException {
+                if (released) return;
+                super.close();
+                released = true;
+                release(blob);
+            }
+        };
+    }
+
+    private synchronized void release(BlobId blob) {
+        readers.computeIfPresent(blob, (id, count) -> count == 1 ? null : count - 1);
+    }
+
+    @Override public synchronized boolean delete(UUID id) throws IOException {
+        ensureOpen();
+        return repository.detach(tenant, id);
+    }
+
+    /** Retired generations are never reattached. Cleanup can be repeated after failure. */
+    public synchronized void retryCleanup() throws IOException {
+        ensureOpen();
+        for (var cleanup : repository.pendingCleanups(tenant)) {
+            if (!tenant.equals(cleanup.tenant())) throw new StorageException("Unexpected cleanup tenant");
+            if (readers.containsKey(cleanup.blobId())) continue;
+            ensureOpen();
+            blobs.delete(cleanup.blobId());
+            ensureOpen();
+            repository.completeCleanup(cleanup);
+        }
+    }
+
+    /**
      * Process at most batchSize cleanup attempts, rotating past pinned or failed
      * entries. The journal snapshot is currently unbounded; physical work is not.
      */
@@ -184,37 +215,6 @@ public final class DeduplicationCoordinator implements FileStorage {
             }
         }
         return new GarbageCollector.Batch(completed,pinned,failed);
-    }
-
-    @Override public synchronized void close() throws IOException {
-                if (released) return;
-                super.close();
-                released = true;
-                release(blob);
-            }
-        };
-    }
-
-    private synchronized void release(BlobId blob) {
-        readers.computeIfPresent(blob, (id, count) -> count == 1 ? null : count - 1);
-    }
-
-    @Override public synchronized boolean delete(UUID id) throws IOException {
-        ensureOpen();
-        return repository.detach(tenant, id);
-    }
-
-    /** Retired generations are never reattached. Cleanup can be repeated after failure. */
-    public synchronized void retryCleanup() throws IOException {
-        ensureOpen();
-        for (var cleanup : repository.pendingCleanups(tenant)) {
-            if (!tenant.equals(cleanup.tenant())) throw new StorageException("Unexpected cleanup tenant");
-            if (readers.containsKey(cleanup.blobId())) continue;
-            ensureOpen();
-            blobs.delete(cleanup.blobId());
-            ensureOpen();
-            repository.completeCleanup(cleanup);
-        }
     }
 
     @Override public synchronized void close() throws IOException {

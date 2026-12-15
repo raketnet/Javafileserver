@@ -61,3 +61,14 @@ A rotating cursor avoids repeatedly inspecting the same retained failed entries.
 The current journal query still loads the entire retired set; database pagination
 and backpressure are future work. No scheduler is registered in the runtime yet.
 Shutdown waits for in-flight work and reports timeout without releasing storage.
+
+## Failure injection
+
+Tests wrap the real repository and throw after successful reserve, publish-new,
+attach and cleanup acknowledgement calls. This models lost responses, not an
+actual network partition. Successful publication survives conditional abandon;
+unknown reservations and durable unpublished candidates are recovered at startup.
+Interrupted/oversized uploads never publish. A direct cleanupBatch regression
+checks the public coordinator API, bounded attempts and physical reader pins.
+A lost successful publication response can still cause the client to see an error;
+there is no client idempotency key or exactly-once API guarantee.

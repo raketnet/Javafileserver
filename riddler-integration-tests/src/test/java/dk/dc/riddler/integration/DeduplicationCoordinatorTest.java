@@ -224,6 +224,130 @@ class DeduplicationCoordinatorTest {
         }
     }
 
+    private SharedContentRepository faultAfter(SharedContentRepository delegate, String operation,
+                                                 java.util.concurrent.atomic.AtomicBoolean armed) {
+        return (SharedContentRepository) java.lang.reflect.Proxy.newProxyInstance(
+                SharedContentRepository.class.getClassLoader(),
+                new Class<?>[]{SharedContentRepository.class}, (proxy, method, args) -> {
+                    Object result;
+                    try { result = method.invoke(delegate,args); }
+                    catch (java.lang.reflect.InvocationTargetException e) { throw e.getCause(); }
+                    if (method.getName().equals(operation) && armed.compareAndSet(true,false))
+                        throw new java.io.IOException("Injected lost response: "+operation);
+                    return result;
+                });
+    }
+
+    private DeduplicationCoordinator openWithFault(String operation,
+                            java.util.concurrent.atomic.AtomicBoolean armed) throws Exception {
+        var owner = FilesystemStorageOwnership.acquire(root);
+        PostgresSharedContentRepository repo = null;
+        try {
+            repo = repository();
+            var blobs = new FilesystemBlobStore(root,16);
+            blobs.recoverStaging();
+            return DeduplicationCoordinator.recoverAndOpen(tenant,faultAfter(repo,operation,armed),
+                    blobs,owner,16);
+        } catch (Exception | Error failure) {
+            if (repo != null) try { repo.close(); } catch (Exception e) { failure.addSuppressed(e); }
+            try { owner.close(); } catch (Exception e) { failure.addSuppressed(e); }
+            throw failure;
+        }
+    }
+
+    @Test void lostPublicationResponseNeverDeletesCommittedContent() throws Exception {
+        var armed = new java.util.concurrent.atomic.AtomicBoolean(true);
+        UUID id;
+        try (var c = openWithFault("publishNew",armed)) {
+            assertThrows(java.io.IOException.class,()->save(c,(byte)6));
+            id = c.list(10,0).getFirst().id();
+            c.retryCleanup();
+            assertEquals(1,physicalCount());
+        }
+        try (var c = open(); var in = c.open(id)) {
+            assertArrayEquals(new byte[]{6},in.readAllBytes());
+        }
+    }
+
+    @Test void lostAttachmentResponsePreservesBothLogicalReferences() throws Exception {
+        try (var c = openWithFault("attachVerified",new java.util.concurrent.atomic.AtomicBoolean(true))) {
+            save(c,(byte)6);
+            assertThrows(java.io.IOException.class,()->save(c,(byte)6));
+            assertEquals(2,c.list(10,0).size());
+            c.retryCleanup();
+            assertEquals(1,physicalCount());
+            for (var file : c.list(10,0)) {
+                try (var in = c.open(file.id())) { assertArrayEquals(new byte[]{6},in.readAllBytes()); }
+            }
+        }
+    }
+
+    @Test void lostReservationResponseIsRecoveredOnRestart() throws Exception {
+        try (var c = openWithFault("reserve",new java.util.concurrent.atomic.AtomicBoolean(true))) {
+            assertThrows(java.io.IOException.class,()->save(c,(byte)6));
+            assertTrue(c.list(10,0).isEmpty());
+            try (var r = repository()) { assertEquals(1,r.pendingUploads(tenant).size()); }
+        }
+        try (var c = open(); var r = repository()) {
+            assertTrue(r.pendingUploads(tenant).isEmpty());
+            assertTrue(r.pendingCleanups(tenant).isEmpty());
+            assertEquals(0,physicalCount());
+        }
+    }
+
+    @Test void lostCleanupAcknowledgementDoesNotAffectReplacement() throws Exception {
+        try (var c = openWithFault("completeCleanup",new java.util.concurrent.atomic.AtomicBoolean(true))) {
+            var old = save(c,(byte)6);
+            c.delete(old.id());
+            var replacement = save(c,(byte)6);
+            assertThrows(java.io.IOException.class,c::retryCleanup);
+            c.retryCleanup();
+            assertEquals(1,physicalCount());
+            try (var in = c.open(replacement.id())) { assertArrayEquals(new byte[]{6},in.readAllBytes()); }
+        }
+    }
+
+    @Test void restartAbandonsDurableUnpublishedCandidateAndInterruptedUpload() throws Exception {
+        try (var owner = FilesystemStorageOwnership.acquire(root); var r = repository();
+             var blobs = new FilesystemBlobStore(root,16)) {
+            var pending = new CandidateUpload(tenant,UUID.randomUUID(),UUID.randomUUID(),BlobId.random(),
+                    "pending","text/plain",java.time.Instant.now());
+            r.reserve(pending);
+            blobs.put(pending.candidateId(),new ByteArrayInputStream(new byte[]{9}));
+        }
+        try (var c = open(); var r = repository()) {
+            assertEquals(0,physicalCount());
+            assertTrue(r.pendingUploads(tenant).isEmpty());
+            var interrupted = new java.io.InputStream() {
+                @Override public int read() throws java.io.IOException { throw new java.io.IOException("Interrupted source"); }
+            };
+            assertThrows(java.io.IOException.class,()->c.save("broken","text/plain",interrupted));
+            assertThrows(UploadTooLargeException.class,()->save(c,new byte[17]));
+            assertTrue(c.list(10,0).isEmpty());
+            c.retryCleanup();
+            assertTrue(r.pendingCleanups(tenant).isEmpty());
+            assertEquals(0,physicalCount());
+        }
+    }
+
+    @Test void cleanupBatchIsCallableAndRespectsReaderPins() throws Exception {
+        try (var c = open()) {
+            var first = save(c,(byte)1);
+            var second = save(c,(byte)2);
+            try (var in = c.open(first.id())) {
+                c.delete(first.id());
+                c.delete(second.id());
+                var a = c.cleanupBatch(1);
+                var b = c.cleanupBatch(1);
+                assertEquals(1,a.completed()+b.completed());
+                assertEquals(1,a.pinned()+b.pinned());
+                assertEquals(1,physicalCount());
+            }
+            assertEquals(1,c.cleanupBatch(1).completed());
+            assertEquals(0,physicalCount());
+        }
+    }
+
     @Test void emptyContentAndRestartCleanup() throws Exception {
         UUID id;
         try (var c = open()) {
