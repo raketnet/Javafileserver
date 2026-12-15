@@ -68,10 +68,43 @@ public final class StorageCoordinator implements FileStorage {
         var intent = new UploadIntent(UUID.randomUUID(), BlobId.random(), name,
                 contentType == null || contentType.isBlank() ? "application/octet-stream" : contentType,
                 Instant.now().truncatedTo(ChronoUnit.MICROS));
+        return publish(intent, input, null);
+    }
+
+    /** Offline import only, with the original identity and verified content. */
+    public synchronized FileRecord importLegacy(FileRecord source, InputStream input) throws IOException {
+        ensureOpen();
+        Objects.requireNonNull(source);
+        Objects.requireNonNull(input);
+        var intent = new UploadIntent(source.id(), BlobId.random(), source.name(), source.contentType(),
+                source.createdAt().truncatedTo(ChronoUnit.MICROS));
+        if (!intent.name().equals(source.name())) throw new StorageException("Invalid legacy filename");
+        if (source.size() < 0 || source.checksum() == null || !source.checksum().matches("[0-9a-f]{64}")) {
+            throw new StorageException("Invalid legacy integrity metadata");
+        }
+        var expected = new FileRecord(source.id(), source.name(), source.contentType(), source.size(),
+                source.checksum(), intent.createdAt());
+        var existing = metadata.find(source.id());
+        if (existing.isPresent()) {
+            var file = existing.get();
+            if (!file.toFileRecord().equals(expected)
+                    || !blobs.find(file.blob().id()).filter(file.blob()::equals).isPresent()) {
+                throw new StorageException("Existing destination file differs from legacy record: " + source.id());
+            }
+            return expected;
+        }
+        return publish(intent, input, expected);
+    }
+
+    private FileRecord publish(UploadIntent intent, InputStream input, FileRecord expected) throws IOException {
         // A failed reservation can have an unknown outcome; leave it for recovery.
         metadata.beginUpload(intent);
         try {
             var descriptor = blobs.put(intent.blobId(), policy.limit(input));
+            if (expected != null && (descriptor.size() != expected.size()
+                    || !descriptor.checksum().equals(expected.checksum()))) {
+                throw new StorageException("Legacy content does not match recorded integrity metadata");
+            }
             return metadata.publishUpload(intent.fileId(), descriptor).toFileRecord();
         } catch (IOException | RuntimeException failure) {
             // Only a confirmed pending reservation can be abandoned. A committed

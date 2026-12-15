@@ -1,0 +1,22 @@
+# Offline legacy migration (API)
+
+LegacyMigration.copy(source, target, pageSize) copies visible legacy records into a
+provisioned StorageCoordinator. Stop all source writers and use a stable, preferably
+read-only snapshot. Keep the destination exclusively owned and offline. The API
+does not call source save/delete/close. Caller owns both stores. Existing legacy
+provider constructors may perform startup cleanup or schema migration; open a copy,
+not the only original. No CLI is provided yet.
+
+The import preserves logical UUID, name, content type, size and SHA-256, with creation
+time truncated to PostgreSQL microsecond precision. Physical blob IDs are new.
+Size and checksum must match before publishing. Failed operations follow the
+existing journal recovery protocol. Retrying from the first page is safe: matching
+destination metadata and re-hashed blob are accepted; mismatches stop migration.
+For an already copied file the source bytes are not rehashed on retry. The source
+must remain frozen. No all-files transaction; successfully copied files remain
+on failure. The reported count includes already verified destination records.
+
+Only records exposed by the legacy FileStorage API are copied. Orphaned binary
+files, invalid metadata and missing records require a separate inventory audit
+before cutover. Compare source and target inventories and checksums, preserve a
+backup, and never delete source data as part of this procedure.
