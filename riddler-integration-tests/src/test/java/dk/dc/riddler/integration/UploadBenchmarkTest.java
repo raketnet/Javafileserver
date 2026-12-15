@@ -37,6 +37,7 @@ class UploadBenchmarkTest {
                     "CAS_TENANT_ID",UUID.randomUUID().toString(),"CAS_GC_INTERVAL_MS","5000"));
             int metricsPort=Integer.getInteger("bench.metrics.port",0);
             values.put("CAS_METRICS_PORT",Integer.toString(metricsPort));
+            values.put("CAS_MAX_CONCURRENT_UPLOADS",Integer.toString(Integer.getInteger("bench.admission",32)));
             var config=new StorageConfiguration(values);
             CasStorageProvider.initialize(config);
             try(var storage=new CasStorageProvider().open(config)) {
@@ -44,7 +45,10 @@ class UploadBenchmarkTest {
                 UploadBenchmark.run(storage,new UploadBenchmark.Settings(bytes,workers,Math.min(16,operations),duplicates,seed+1));
                 if(metricsPort>0) scrape(metricsPort,"benchmark-metrics-before.prom");
                 var settings=new UploadBenchmark.Settings(bytes,workers,operations,duplicates,seed);
+                var before=ProcessSnapshot.capture();
                 var result=UploadBenchmark.run(storage,settings);
+                var after=ProcessSnapshot.capture();
+                System.out.println("CAS_PROCESS_DELTA "+after.delta(before));
                 if(metricsPort>0) scrape(metricsPort,"benchmark-metrics-after.prom");
                 Path output=Path.of("target","benchmark-upload.csv");
                 Files.createDirectories(output.getParent());
