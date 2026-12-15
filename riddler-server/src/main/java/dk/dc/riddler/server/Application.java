@@ -10,8 +10,13 @@ public final class Application {
  private Application(){}
  private static String env(String key,String fallback){return Optional.ofNullable(System.getenv(key)).filter(s->!s.isBlank()).orElse(fallback);}
  public static void main(String[] args)throws Exception {
-  FileStorage storage=env("STORAGE_TYPE","filesystem").equalsIgnoreCase("postgres") ? new PostgresStorage(env("DB_URL","jdbc:postgresql://localhost:5432/riddler"),env("DB_USER","riddler"),env("DB_PASSWORD","riddler")) : new FilesystemStorage(Path.of(env("STORAGE_PATH","./data")));
+  String storageType=env("STORAGE_TYPE","filesystem");
+  if(!storageType.equalsIgnoreCase("postgres")&&!storageType.equalsIgnoreCase("filesystem"))throw new IllegalArgumentException("Invalid STORAGE_TYPE");
   long maxBytes=Long.parseLong(env("MAX_UPLOAD_BYTES","26214400"));
+  if(maxBytes<=0||maxBytes>Long.MAX_VALUE-1048576)throw new IllegalArgumentException("Invalid MAX_UPLOAD_BYTES");
+  int port=Integer.parseInt(env("PORT","7070"));
+  if(port<1||port>65535)throw new IllegalArgumentException("Invalid PORT");
+  FileStorage storage=storageType.equalsIgnoreCase("postgres") ? new PostgresStorage(env("DB_URL","jdbc:postgresql://localhost:5432/riddler"),env("DB_USER","riddler"),env("DB_PASSWORD","riddler")) : new FilesystemStorage(Path.of(env("STORAGE_PATH","./data")));
   var app=Javalin.create(c->c.http.maxRequestSize=maxBytes+1048576);
   app.get("/health",ctx->ctx.json(Map.of("status","UP")));
   app.get("/health/live",ctx->ctx.json(Map.of("status","UP")));
@@ -25,11 +30,13 @@ public final class Application {
   app.get("/api/v1/files/{id}/metadata",ctx->{var id=UUID.fromString(ctx.pathParam("id"));var info=storage.find(id);if(info.isEmpty()){ctx.status(404);return;}ctx.json(info.get());});
   app.get("/api/v1/files/{id}",ctx->{var id=UUID.fromString(ctx.pathParam("id"));var info=storage.find(id);if(info.isEmpty()){ctx.status(404);return;}ctx.contentType("application/octet-stream");ctx.header("Content-Disposition","attachment; filename=\"download\"");ctx.header("X-Content-Type-Options","nosniff");ctx.result(storage.open(id));});
   app.delete("/api/v1/files/{id}",ctx->ctx.status(storage.delete(UUID.fromString(ctx.pathParam("id")))?204:404));
+  app.exception(UploadTooLargeException.class,(e,ctx)->ctx.status(413).json(Map.of("error","Upload too large")));
   app.exception(IllegalArgumentException.class,(e,ctx)->ctx.status(400).json(Map.of("error",e.getMessage())));
   app.exception(Exception.class,(e,ctx)->{System.err.println("Request failed: "+e);ctx.status(500).json(Map.of("error","Internal server error"));});
   Runtime.getRuntime().addShutdownHook(new Thread(()->{app.stop();try{storage.close();}catch(Exception e){System.err.println(e);}}));
-  try {app.start(Integer.parseInt(env("PORT","7070")));}
+  try {app.start(port);}
   catch(RuntimeException e){try{storage.close();}catch(Exception closeError){e.addSuppressed(closeError);}throw e;}
  }
- private static final class LimitedInputStream extends FilterInputStream {private final long max;private long count;LimitedInputStream(InputStream in,long max){super(in);this.max=max;}public int read()throws IOException{int b=super.read();if(b!=-1&&++count>max)throw new IOException("Upload too large");return b;}public int read(byte[] b,int off,int len)throws IOException{int n=in.read(b,off,(int)Math.min(len,Math.max(1,max-count+1)));if(n>0&& (count+=n)>max)throw new IOException("Upload too large");return n;}}
+ private static final class UploadTooLargeException extends IOException {}
+ private static final class LimitedInputStream extends FilterInputStream {private final long max;private long count;LimitedInputStream(InputStream in,long max){super(in);this.max=max;}public int read()throws IOException{int b=super.read();if(b!=-1&&++count>max)throw new UploadTooLargeException();return b;}public int read(byte[] b,int off,int len)throws IOException{int n=in.read(b,off,(int)Math.min(len,Math.max(1,max-count+1)));if(n>0&& (count+=n)>max)throw new UploadTooLargeException();return n;}}
 }

@@ -20,14 +20,14 @@ public final class PostgresStorage implements FileStorage {
   name=StorageUtil.safeName(name);if(type==null)type="application/octet-stream";
   // PostgreSQL bytea requires driver-side buffering. Stream to a bounded temporary file first.
   PathHolder holder=null;
-  try {holder=new PathHolder(input);var id=UUID.randomUUID();try(var c=ds.getConnection();var ps=c.prepareStatement("INSERT INTO files(id,name,content_type,data) VALUES(?,?,?,?)")){
+  try {holder=new PathHolder(input);var id=UUID.randomUUID();try(var c=ds.getConnection();var ps=c.prepareStatement("INSERT INTO files(id,name,content_type,data,size_bytes,checksum) SELECT ?,?,?,payload,octet_length(payload),encode(sha256(payload),'hex') FROM (SELECT ?::bytea AS payload) AS upload")){
    ps.setObject(1,id);ps.setString(2,name);ps.setString(3,type);try(var in=holder.open()){ps.setBinaryStream(4,in,holder.size());ps.executeUpdate();}}
    return find(id).orElseThrow();
   }catch(SQLException e){throw new IOException(e);}finally{if(holder!=null)holder.close();}
  }
  private static final class PathHolder implements AutoCloseable {private final java.nio.file.Path path;PathHolder(InputStream in)throws IOException{path=java.nio.file.Files.createTempFile("riddler-pg-",".tmp");try{java.nio.file.Files.copy(in,path,java.nio.file.StandardCopyOption.REPLACE_EXISTING);}catch(IOException e){close();throw e;}}long size()throws IOException{return java.nio.file.Files.size(path);}InputStream open()throws IOException{return java.nio.file.Files.newInputStream(path);}public void close()throws IOException{java.nio.file.Files.deleteIfExists(path);}}
  private FileRecord row(ResultSet rs)throws SQLException{return new FileRecord((UUID)rs.getObject("id"),rs.getString("name"),rs.getString("content_type"),rs.getLong("size"),rs.getString("checksum"),rs.getTimestamp("created_at").toInstant());}
- private static final String FIELDS="id,name,content_type,octet_length(data) AS size,encode(sha256(data),'hex') AS checksum,created_at";
+ private static final String FIELDS="id,name,content_type,size_bytes AS size,checksum,created_at";
  public Optional<FileRecord> find(UUID id)throws IOException {try(var c=ds.getConnection();var ps=c.prepareStatement("SELECT "+FIELDS+" FROM files WHERE id=?")){ps.setObject(1,id);try(var rs=ps.executeQuery()){return rs.next()?Optional.of(row(rs)):Optional.empty();}}catch(SQLException e){throw new IOException(e);}}
  public List<FileRecord> list(int limit,int offset)throws IOException {try(var c=ds.getConnection();var ps=c.prepareStatement("SELECT "+FIELDS+" FROM files ORDER BY created_at DESC,id LIMIT ? OFFSET ?")){ps.setInt(1,limit);ps.setInt(2,offset);var result=new ArrayList<FileRecord>();try(var rs=ps.executeQuery()){while(rs.next())result.add(row(rs));}return result;}catch(SQLException e){throw new IOException(e);}}
  public InputStream open(UUID id)throws IOException {
