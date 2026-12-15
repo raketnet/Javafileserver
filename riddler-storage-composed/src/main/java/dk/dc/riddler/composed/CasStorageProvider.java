@@ -51,15 +51,19 @@ public final class CasStorageProvider implements StorageProvider {
         var s = Settings.read(configuration);
         var coordinator = openOffline(configuration);
         GarbageCollector collector = null;
+        CasMetrics metrics = null;
         try {
-            collector = new GarbageCollector(coordinator::cleanupBatch,s.interval(),s.batch());
+            metrics = new CasMetrics(coordinator);
+            var instrumentation = metrics;
+            collector = new GarbageCollector(n -> instrumentation.cleanup(n),s.interval(),s.batch());
             collector.start();
-            return new ManagedStorage(coordinator,collector);
+            return new ManagedStorage(coordinator,collector,metrics);
         } catch (RuntimeException | Error failure) {
             if (collector != null) {
                 try { collector.close(); } catch (Exception e) { failure.addSuppressed(e); throw failure; }
             }
             close(coordinator,failure);
+            close(metrics,failure);
             throw failure;
         }
     }
@@ -87,14 +91,14 @@ public final class CasStorageProvider implements StorageProvider {
         if (resource != null) try { resource.close(); } catch (Exception e) { failure.addSuppressed(e); }
     }
 
-    private record ManagedStorage(DeduplicationCoordinator coordinator, GarbageCollector collector)
+    private record ManagedStorage(DeduplicationCoordinator coordinator, GarbageCollector collector, CasMetrics metrics)
             implements FileStorage {
-        @Override public FileRecord save(String n,String t,InputStream in) throws IOException { return coordinator.save(n,t,in); }
+        @Override public FileRecord save(String n,String t,InputStream in) throws IOException { return metrics.upload(n,t,in); }
         @Override public Optional<FileRecord> find(UUID id) throws IOException { return coordinator.find(id); }
         @Override public List<FileRecord> list(int limit,int offset) throws IOException { return coordinator.list(limit,offset); }
         @Override public InputStream open(UUID id) throws IOException { return coordinator.open(id); }
         @Override public boolean delete(UUID id) throws IOException { return coordinator.delete(id); }
-        @Override public void close() throws IOException { collector.close(); coordinator.drainAndClose(Duration.ofSeconds(30)); }
+        @Override public void close() throws IOException { collector.close(); coordinator.drainAndClose(Duration.ofSeconds(30)); metrics.close(); }
     }
 
     public static void main(String[] args) throws IOException {

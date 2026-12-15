@@ -154,6 +154,13 @@ public final class DeduplicationCoordinator implements FileStorage {
         return cleanup.batch(batchSize);
     }
 
+    /** Read-only capacity snapshot; no infrastructure metrics dependency. */
+    public record UploadCapacity(int active, long reservedBytes, boolean accepting) {}
+    public UploadCapacity uploadCapacity() {
+        var s=admission.snapshot();
+        return new UploadCapacity(s.active(),s.reservedBytes(),s.accepting());
+    }
+
     /** Stop new uploads/readers and wait without holding the publication monitor. */
     public void drainAndClose(java.time.Duration timeout) throws IOException {
         Objects.requireNonNull(timeout);

@@ -1,0 +1,76 @@
+package dk.dc.riddler.composed;
+
+import dk.dc.riddler.core.*;
+import dk.dc.riddler.service.*;
+import io.micrometer.core.instrument.*;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.io.IOException;
+import java.io.InputStream;
+import java.util.concurrent.TimeUnit;
+
+/** Runtime-owned metrics adapter. No file or tenant identifiers are used as tags. */
+final class CasMetrics implements AutoCloseable {
+    private static final System.Logger LOG=System.getLogger(CasMetrics.class.getName());
+    private final DeduplicationCoordinator coordinator;
+    private final MeterRegistry registry;
+    private final Timer success, failure, rejected;
+    private final Counter bytes, cleaned, pinned, cleanupFailed;
+    private final Timer cleanupTime;
+
+    CasMetrics(DeduplicationCoordinator coordinator) {
+        this(coordinator,new SimpleMeterRegistry());
+    }
+    CasMetrics(DeduplicationCoordinator coordinator,MeterRegistry registry) {
+        this.coordinator=coordinator;
+        this.registry=registry;
+        success=uploadTimer("success");
+        failure=uploadTimer("failure");
+        rejected=uploadTimer("rejected");
+        bytes=registry.counter("riddler.cas.upload.bytes");
+        cleaned=registry.counter("riddler.cas.cleanup.attempts","outcome","completed");
+        pinned=registry.counter("riddler.cas.cleanup.attempts","outcome","pinned");
+        cleanupFailed=registry.counter("riddler.cas.cleanup.attempts","outcome","failed");
+        cleanupTime=registry.timer("riddler.cas.cleanup.duration");
+        Gauge.builder("riddler.cas.upload.active",coordinator,c->c.uploadCapacity().active()).register(registry);
+        Gauge.builder("riddler.cas.upload.reserved.bytes",coordinator,c->c.uploadCapacity().reservedBytes()).register(registry);
+    }
+    private Timer uploadTimer(String outcome) {
+        return Timer.builder("riddler.cas.upload.duration").tag("outcome",outcome)
+                .publishPercentiles(0.5,0.95,0.99).register(registry);
+    }
+    FileRecord upload(String name,String type,InputStream input) throws IOException {
+        long start=System.nanoTime();
+        Timer outcome=failure;
+        try {
+            var result=coordinator.save(name,type,input);
+            outcome=success;
+            safely(()->bytes.increment(result.size()));
+            return result;
+        } catch(UploadCapacityException e) {
+            outcome=rejected;
+            throw e;
+        } finally {
+            var timer=outcome;
+            safely(()->timer.record(System.nanoTime()-start,TimeUnit.NANOSECONDS));
+        }
+    }
+    GarbageCollector.Batch cleanup(int batchSize) throws IOException {
+        long start=System.nanoTime();
+        try {
+            var result=coordinator.cleanupBatch(batchSize);
+            safely(()->{
+                cleaned.increment(result.completed());
+                pinned.increment(result.pinned());
+                cleanupFailed.increment(result.failed());
+            });
+            return result;
+        } finally {
+            safely(()->cleanupTime.record(System.nanoTime()-start,TimeUnit.NANOSECONDS));
+        }
+    }
+    private static void safely(Runnable action) {
+        try { action.run(); }
+        catch(RuntimeException e) { LOG.log(System.Logger.Level.WARNING,"Metrics recording failed",e); }
+    }
+    @Override public void close() { registry.close(); }
+}
