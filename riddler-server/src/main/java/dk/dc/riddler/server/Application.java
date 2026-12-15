@@ -1,5 +1,7 @@
 package dk.dc.riddler.server;
 import dk.dc.riddler.core.*;
+import dk.dc.riddler.service.FileService;
+import dk.dc.riddler.service.UploadRequest;
 import dk.dc.riddler.spi.StorageConfiguration;
 import dk.dc.riddler.spi.StorageRegistry;
 import io.javalin.Javalin;
@@ -26,11 +28,12 @@ public final class Application  {
         values.put("MAX_UPLOAD_BYTES", Long.toString(maxBytes));
         FileStorage storage = registry.require(storageType.toLowerCase(Locale.ROOT))
                 .open(new StorageConfiguration(values));
+        var service = new FileService(storage, maxBytes);
         var app=Javalin.create(c->c.http.maxRequestSize=maxBytes+1048576);
         app.get("/health",ctx->ctx.json(Map.of("status","UP")));
         app.get("/health/live",ctx->ctx.json(Map.of("status","UP")));
         app.get("/health/ready",ctx-> {
-            storage.list(1,0); ctx.json(Map.of("status","READY"));
+            service.list(1,0); ctx.json(Map.of("status","READY"));
         });
         app.get("/openapi.yaml",ctx-> {
             ctx.contentType("application/yaml"); try(var in=Application.class.getResourceAsStream("/openapi.yaml")) {
@@ -45,25 +48,24 @@ public final class Application  {
                 ctx.status(400).json(Map.of("error","Missing multipart file")); return;
             }
             try(var in=upload.content()) {
-                var record=storage.save(upload.filename(),upload.contentType(),in); ctx.status(201).header("Location","/api/v1/files/"+record.id()).json(record);
+                var record=service.upload(new UploadRequest(upload.filename(),upload.contentType(),in)); ctx.status(201).header("Location","/api/v1/files/"+record.id()).json(record);
             }
         });
         app.get("/api/v1/files",ctx-> {
-            int limit=Math.clamp(ctx.queryParamAsClass("limit",Integer.class).getOrDefault(50),1,100); int offset=Math.max(0,ctx.queryParamAsClass("offset",Integer.class).getOrDefault(0)); ctx.json(storage.list(limit,offset));
+            int limit=ctx.queryParamAsClass("limit",Integer.class).getOrDefault(50); int offset=ctx.queryParamAsClass("offset",Integer.class).getOrDefault(0); ctx.json(service.list(limit,offset));
         });
         app.get("/api/v1/files/{id}/metadata",ctx-> {
-            var id=UUID.fromString(ctx.pathParam("id")); var info=storage.find(id); if(info.isEmpty()) {
+            var id=UUID.fromString(ctx.pathParam("id")); var info=service.find(id); if(info.isEmpty()) {
                 ctx.status(404); return;
             }
             ctx.json(info.get());
         });
         app.get("/api/v1/files/{id}",ctx-> {
-            var id=UUID.fromString(ctx.pathParam("id")); var info=storage.find(id); if(info.isEmpty()) {
-                ctx.status(404); return;
-            }
-            ctx.contentType("application/octet-stream"); ctx.header("Content-Disposition","attachment; filename=\"download\""); ctx.header("X-Content-Type-Options","nosniff"); ctx.result(storage.open(id));
+            var id=UUID.fromString(ctx.pathParam("id"));
+            var download=service.download(id);
+            ctx.contentType("application/octet-stream"); ctx.header("Content-Disposition","attachment; filename=\"download\""); ctx.header("X-Content-Type-Options","nosniff"); ctx.result(download.content());
         });
-        app.delete("/api/v1/files/{id}",ctx->ctx.status(storage.delete(UUID.fromString(ctx.pathParam("id")))?204:404));
+        app.delete("/api/v1/files/{id}",ctx->ctx.status(service.delete(UUID.fromString(ctx.pathParam("id")))?204:404));
         app.exception(UploadTooLargeException.class,(e,ctx)->ctx.status(413).json(Map.of("error","Upload too large")));
         app.exception(StoredFileNotFoundException.class,(e,ctx)->ctx.status(404).json(Map.of("error","File not found")));
         app.exception(io.javalin.http.HttpResponseException.class,(e,ctx)->ctx.status(e.getStatus()).json(Map.of("error",Objects.toString(e.getMessage(),"Invalid request"))));

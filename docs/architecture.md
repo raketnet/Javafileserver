@@ -28,7 +28,10 @@ classDiagram
   StorageProvider <|.. PostgresStorageProvider
   FilesystemStorageProvider --> FilesystemStorage
   PostgresStorageProvider --> PostgresStorage
-  Application --> FileStorage
+  Application --> FileService
+  FileService --> FileStorage
+  FileService --> UploadRequest
+  FileService --> DownloadHandle
 ```
 
 ## PostgreSQL data model
@@ -58,3 +61,7 @@ erDiagram
 ## Plugin discovery
 
 The server discovers trusted providers through Java ServiceLoader. Storage adapters are runtime dependencies; their service descriptors are merged into the executable JAR by Maven Shade. Only the selected provider opens resources. Built-in configuration keys remain unchanged. Third-party configuration namespaces and extension loading are future work.
+
+## Application service
+
+FileService contains transport-independent use cases and depends only on core. It enforces upload limits even for third-party providers, normalizes pagination and exposes a closeable download handle. Upload streams remain caller-owned; the HTTP transport takes ownership of the download stream on successful handoff. The composition root owns storage lifecycle. Metadata and content are not yet atomically retrieved; phase 3 defines the consistency model.
