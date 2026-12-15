@@ -163,3 +163,14 @@ seaweedfs CVE-2026-97049 stdlib v1.27.4 UNKNOWN fixed: 1.26.12, 1.27.5
 seaweedfs CVE-2026-97050 stdlib v1.27.4 UNKNOWN fixed: 1.27.5
 seaweedfs CVE-2026-97053 stdlib v1.27.4 UNKNOWN fixed: 1.26.12, 1.27.5
 ```
+
+## First remediation batch
+
+Parent dependency management imports Netty 4.1.137.Final and Jackson 2.18.11
+BOMs and manages PostgreSQL JDBC 42.7.12, based on fixed versions reported in
+run 49658472677. Removed direct conflicting versions in server and postgres.
+These are candidate updates pending resolution, full CI and rescanning.
+Jetty/Javalin migration is separate; no claim that all findings are resolved.
+The ten UNKNOWN license declarations were all first-party dk.dc.riddler
+modules, not unidentified third-party licenses; project licensing still needs
+an explicit owner decision. No license selected on the owner's behalf.
