@@ -74,6 +74,64 @@ class PostgresSharedContentRepositoryTest {
             assertThrows(StorageException.class,()->r.completeCleanup(new BlobCleanup(other.tenant(),a.candidateId())));
         }
     }
+    @Test void concurrentPublicationArbitratesAcrossConnections() throws Exception {
+        var a=upload(tenant); var b=upload(tenant);
+        try(var first=repo(); var second=repo();
+            var executor=java.util.concurrent.Executors.newFixedThreadPool(2)) {
+            first.reserve(a); second.reserve(b);
+            var gate=new java.util.concurrent.CyclicBarrier(2);
+            var x=executor.submit(()-> {
+                gate.await(10,java.util.concurrent.TimeUnit.SECONDS);
+                return first.publishNew(tenant,a.operationId(),descriptor(a));
+            });
+            var y=executor.submit(()-> {
+                gate.await(10,java.util.concurrent.TimeUnit.SECONDS);
+                return second.publishNew(tenant,b.operationId(),descriptor(b));
+            });
+            var rx=x.get(30,java.util.concurrent.TimeUnit.SECONDS);
+            var ry=y.get(30,java.util.concurrent.TimeUnit.SECONDS);
+            assertNotEquals(rx.getClass(),ry.getClass());
+            var loser=rx instanceof PublicationResult.Retry ? a : b;
+            var winner=first.active(ContentKey.from(tenant,descriptor(a))).orElseThrow();
+            assertInstanceOf(PublicationResult.Published.class,
+                    second.attachVerified(tenant,loser.operationId(),descriptor(loser),winner));
+            assertEquals(2,first.list(tenant,10,0).size());
+            assertEquals(1,first.pendingCleanups(tenant).size());
+        }
+    }
+
+    @Test void concurrentLastDetachAndAttachPreserveCatalogInvariant() throws Exception {
+        var a=upload(tenant);var b=upload(tenant);
+        try(var first=repo();var second=repo();
+            var executor=java.util.concurrent.Executors.newFixedThreadPool(2)) {
+            first.reserve(a);first.reserve(b);
+            first.publishNew(tenant,a.operationId(),descriptor(a));
+            var key=ContentKey.from(tenant,descriptor(a));
+            var old=first.active(key).orElseThrow();
+            var gate=new java.util.concurrent.CyclicBarrier(2);
+            var x=executor.submit(()-> {
+                gate.await(10,java.util.concurrent.TimeUnit.SECONDS);
+                return first.detach(tenant,a.fileId());
+            });
+            var y=executor.submit(()-> {
+                gate.await(10,java.util.concurrent.TimeUnit.SECONDS);
+                return second.attachVerified(tenant,b.operationId(),descriptor(b),old);
+            });
+            assertTrue(x.get(30,java.util.concurrent.TimeUnit.SECONDS));
+            var result=y.get(30,java.util.concurrent.TimeUnit.SECONDS);
+            if(result instanceof PublicationResult.Retry) {
+                assertTrue(first.active(key).isEmpty());
+                assertInstanceOf(PublicationResult.Published.class,
+                        second.publishNew(tenant,b.operationId(),descriptor(b)));
+            }
+            var live=first.find(tenant,b.fileId()).orElseThrow();
+            assertEquals(live.reference(),first.active(key).orElseThrow());
+            assertTrue(first.find(tenant,a.fileId()).isEmpty());
+            assertEquals(1,first.pendingCleanups(tenant).size());
+            assertNotEquals(live.reference().blob().id(),first.pendingCleanups(tenant).getFirst().blobId());
+        }
+    }
+
     @Test void reservationRollbackAndConditionalAbandon() throws Exception {
         var a=upload(tenant);
         try(var r=repo()) {

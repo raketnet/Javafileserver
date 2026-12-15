@@ -26,3 +26,16 @@ No authorization or distributed fencing is implemented.
 Integration tests use real PostgreSQL and local filesystem adapters to cover
 shared references, physical reader protection, restart cleanup, empty content
 and corrupted existing content. Fault injection and multi-threaded tests follow.
+
+## Concurrency regression coverage
+
+Concurrent callers of one coordinator are tested with eight identical uploads,
+asserting distinct logical IDs and one physical generation after cleanup. A delayed
+reader pins a retired generation while a different thread deletes its last reference,
+recreates the content and runs cleanup. Repeated cleanup after reader close must
+preserve the replacement generation. Repository tests use separate connection pools
+and synchronized start gates to race publication and last-reference detach/attach.
+Both valid transaction orderings are accepted, with the same final invariants.
+These are bounded regression scenarios, not throughput benchmarks or proof of
+all possible schedules. Repository-only attachment tests assume byte verification
+has already happened; physical ownership remains a coordinator requirement.
