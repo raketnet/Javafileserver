@@ -39,7 +39,7 @@ public final class S3Backend {
     }
 
     /** Versioned or suspended buckets retain historical objects and violate cleanup semantics. */
-    private void verifyUnversioned(S3Client client) throws IOException {
+    static void verifyUnversioned(S3Client client,String bucket) throws IOException {
         try {
             var versioning=client.getBucketVersioning(r->r.bucket(bucket));
             if(versioning.statusAsString()!=null && !versioning.statusAsString().isBlank())
@@ -51,7 +51,7 @@ public final class S3Backend {
 
     public void initialize(UUID namespace) throws IOException {
         try(var client=client()) {
-            verifyUnversioned(client);
+            verifyUnversioned(client,bucket);
             new S3Namespace(client,bucket,prefix).initialize(namespace);
         }
     }
@@ -61,7 +61,7 @@ public final class S3Backend {
         var client=client();
         try {
             owner.ensureHeld();
-            verifyUnversioned(client);
+            verifyUnversioned(client,bucket);
             new S3Namespace(client,bucket,prefix).verify(namespace);
             var store=new S3BlobStore(client,bucket,prefix,staging,maxBytes,concurrent);
             store.recoverStaging(owner);
