@@ -26,10 +26,10 @@ public final class PostgresStorageNamespace {
             connection.setAutoCommit(false);
             try {
                 try (var lock = connection.createStatement()) {
-                    lock.execute("LOCK TABLE riddler_storage_namespace, riddler_metadata IN EXCLUSIVE MODE");
+                    lock.execute("LOCK TABLE riddler_storage_namespace, riddler_metadata, riddler_cas_namespace, riddler_cas_blob IN EXCLUSIVE MODE");
                 }
                 try (var check = connection.createStatement();
-                     var rows = check.executeQuery("SELECT EXISTS (SELECT 1 FROM riddler_metadata)")) {
+                     var rows = check.executeQuery("SELECT EXISTS (SELECT 1 FROM riddler_metadata) OR EXISTS (SELECT 1 FROM riddler_cas_namespace) OR EXISTS (SELECT 1 FROM riddler_cas_blob)")) {
                     rows.next();
                     if (rows.getBoolean(1)) throw new StorageException("Cannot initialize populated metadata");
                 }
