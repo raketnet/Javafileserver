@@ -79,4 +79,4 @@ Application reads configuration, discovers providers and starts ServerLifecycle.
 
 ## Automated architecture and HTTP tests
 
-ArchUnit checks dependency boundaries and package cycles. HTTP integration tests use the real Javalin server and discover both built-in providers; the filesystem provider runs in an isolated temporary directory. Programmatic server configuration supports port 0 for test isolation; environment configuration still requires a fixed valid port. CI reports Docker diagnostics and explicitly selects the Docker socket and API version for Testcontainers troubleshooting.
+ArchUnit checks dependency boundaries and package cycles. HTTP integration tests use the real Javalin server and discover both built-in providers; the filesystem provider runs in an isolated temporary directory. Programmatic server configuration supports port 0 for test isolation; environment configuration still requires a fixed valid port. CI reports Docker diagnostics. Testcontainers 1.21.4 addresses Docker API compatibility. CI also exercises the packaged executable JAR, checks both service descriptors and performs a filesystem upload/download/delete roundtrip.
