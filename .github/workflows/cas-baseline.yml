@@ -1,4 +1,4 @@
-name: CAS baseline measurement
+name: CAS performance comparison
 on:
   push:
     branches: [phase-5-consistency-performance]
@@ -10,7 +10,7 @@ permissions:
 jobs:
   baseline:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -22,15 +22,30 @@ jobs:
         run: |
           mkdir -p benchmark-results
           { git rev-parse HEAD; java -version; lscpu; free -m; df -T .; docker version; } > benchmark-results/environment.txt 2>&1
-      - name: Collect closed-loop baseline
+      - name: Collect matched and extended workloads
         shell: bash
         run: |
           set -euo pipefail
-          for workers in 1 4 16; do
-            for duplicates in 0 50 100; do
-              label="4k-w${workers}-d${duplicates}"
-              mvn -B -pl riddler-integration-tests -am test -Dtest=UploadBenchmarkTest -Dsurefire.failIfNoSpecifiedTests=false -Driddler.benchmark=true -Dbench.bytes=4096 -Dbench.workers="$workers" -Dbench.operations=100 -Dbench.duplicates="$duplicates" -Dbench.seed=42 2>&1 | tee "benchmark-results/$label.log"
-              cp riddler-integration-tests/target/benchmark-upload.csv "benchmark-results/$label.csv"
+          run_case() {
+            local bytes="$1" workers="$2" duplicates="$3" operations="$4" repeat="$5"
+            local label="b${bytes}-w${workers}-d${duplicates}-r${repeat}"
+            mvn -B -pl riddler-integration-tests -am test -Dtest=UploadBenchmarkTest -Dsurefire.failIfNoSpecifiedTests=false -Driddler.benchmark=true -Dbench.bytes="$bytes" -Dbench.workers="$workers" -Dbench.operations="$operations" -Dbench.duplicates="$duplicates" -Dbench.seed=42 2>&1 | tee "benchmark-results/$label.log"
+            cp riddler-integration-tests/target/benchmark-upload.csv "benchmark-results/$label.csv"
+          }
+          # Exact historical settings, two independent runs.
+          for repeat in 1 2; do
+            for workers in 1 4 16; do
+              for duplicates in 0 50 100; do
+                run_case 4096 "$workers" "$duplicates" 100 "$repeat"
+              done
+            done
+          done
+          # Extended exploratory workloads, bounded disk usage.
+          for bytes in 4096 1048576 10485760; do
+            for workers in 8 32; do
+              for duplicates in 0 50 100; do
+                run_case "$bytes" "$workers" "$duplicates" 100 1
+              done
             done
           done
           grep -h 'closed-loop CAS Settings' benchmark-results/*.log > benchmark-results/summary.txt
@@ -39,5 +54,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: cas-baseline
+          name: cas-performance
           path: benchmark-results/
