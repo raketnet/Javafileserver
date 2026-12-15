@@ -4,6 +4,7 @@
     <artifactId>riddler-storage-s3</artifactId>
     <properties><aws.sdk.version>2.31.78</aws.sdk.version></properties>
     <dependencies>
+        <dependency><groupId>dk.dc.riddler</groupId><artifactId>riddler-test-support</artifactId><version>${project.version}</version><scope>test</scope></dependency>
         <dependency><groupId>dk.dc.riddler</groupId><artifactId>riddler-core</artifactId><version>${project.version}</version></dependency>
         <dependency><groupId>software.amazon.awssdk</groupId><artifactId>s3</artifactId><version>${aws.sdk.version}</version></dependency>
         <dependency><groupId>org.junit.jupiter</groupId><artifactId>junit-jupiter</artifactId><version>${junit.version}</version><scope>test</scope></dependency>
