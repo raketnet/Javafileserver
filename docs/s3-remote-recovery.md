@@ -25,3 +25,15 @@ restart and scan cursor wrap, transient deletion failure, and preservation of
 ACTIVE/CANDIDATE generations. The existing single-coordinator ownership model
 must still hold; this reconciler does not provide multi-host fencing.
 No runtime integration until these gates pass.
+
+## Verification additions
+
+The recurring sweep now has a dedicated read-only CleanedGenerationCatalog
+port and PostgreSQL partial index (V8). Its cursor wraps, skips failed deletes
+until the next rotation, and restarts from the beginning after process restart.
+Tests cover foreign tenants, active and pending objects, and ownership loss.
+The S3 integration test provisions actual PostgreSQL and SeaweedFS containers,
+models a late successful PUT after acknowledged cleanup, recreates all client
+resources, and checks that the orphan is removed while live/pending objects
+remain. This is deterministic event ordering, not a real network-partition test.
+Runtime activation remains gated on CI and explicit ownership/configuration.
