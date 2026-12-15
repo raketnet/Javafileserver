@@ -17,4 +17,4 @@ not share a root or database. Legacy direct storage writers and cloned markers
 are unsupported. This is not a security boundary or distributed fencing.
 
 No automatic data migration. See [offline phase 3 copy](cas-migration.md).
-HTTP runtime validation remains pending. Do not expose to untrusted clients.
+HTTP integration coverage includes provisioning, duplicate uploads, periodic cleanup, restart and deletion. Do not expose to untrusted clients.

@@ -26,3 +26,6 @@ alias the same database; provision and audit genuinely separate snapshots.
 No all-files transaction, no automatic cutover and no source deletion. Verify
 complete inventories including records not visible through FileStorage and
 retain coordinated backups. CAS remains experimental single-host storage.
+
+Integration coverage exercises two PostgreSQL containers, preserved metadata,
+identical content, repeated copy, abandoned reservation recovery and source retention.
