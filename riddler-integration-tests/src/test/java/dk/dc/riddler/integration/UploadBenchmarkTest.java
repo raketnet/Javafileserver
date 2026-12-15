@@ -31,16 +31,21 @@ class UploadBenchmarkTest {
         long seed=Long.getLong("bench.seed",42L);
         try(var db=new org.testcontainers.containers.PostgreSQLContainer<>("postgres:17")) {
             db.start();
-            var config=new StorageConfiguration(Map.of(
+            var values=new HashMap<>(Map.of(
                     "STORAGE_PATH",temp.resolve("cas").toString(),"DB_URL",db.getJdbcUrl(),
                     "DB_USER",db.getUsername(),"DB_PASSWORD",db.getPassword(),"CAS_SINGLE_HOST","true",
                     "CAS_TENANT_ID",UUID.randomUUID().toString(),"CAS_GC_INTERVAL_MS","5000"));
+            int metricsPort=Integer.getInteger("bench.metrics.port",0);
+            values.put("CAS_METRICS_PORT",Integer.toString(metricsPort));
+            var config=new StorageConfiguration(values);
             CasStorageProvider.initialize(config);
             try(var storage=new CasStorageProvider().open(config)) {
                 // Warm the same runtime; use a different seed for measured payloads.
                 UploadBenchmark.run(storage,new UploadBenchmark.Settings(bytes,workers,Math.min(16,operations),duplicates,seed+1));
+                if(metricsPort>0) scrape(metricsPort,"benchmark-metrics-before.prom");
                 var settings=new UploadBenchmark.Settings(bytes,workers,operations,duplicates,seed);
                 var result=UploadBenchmark.run(storage,settings);
+                if(metricsPort>0) scrape(metricsPort,"benchmark-metrics-after.prom");
                 Path output=Path.of("target","benchmark-upload.csv");
                 Files.createDirectories(output.getParent());
                 try(var writer=Files.newBufferedWriter(output)) {
@@ -56,6 +61,20 @@ class UploadBenchmarkTest {
                         result.percentile(.95),result.percentile(.99));
                 assertEquals(operations,result.successes());
             }
+        }
+    }
+    private static void scrape(int port,String file) throws Exception {
+        try(var client=java.net.http.HttpClient.newBuilder()
+                .connectTimeout(java.time.Duration.ofSeconds(5)).build()) {
+            var request=java.net.http.HttpRequest.newBuilder(
+                    java.net.URI.create("http://127.0.0.1:"+port+"/metrics"))
+                    .timeout(java.time.Duration.ofSeconds(10)).build();
+            var response=client.send(request,java.net.http.HttpResponse.BodyHandlers.ofString());
+            assertEquals(200,response.statusCode());
+            assertTrue(response.body().contains("riddler_cas_stage_duration_seconds_count"));
+            Path output=Path.of("target",file);
+            Files.createDirectories(output.getParent());
+            Files.writeString(output,response.body());
         }
     }
 }

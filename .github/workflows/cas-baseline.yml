@@ -29,8 +29,10 @@ jobs:
           run_case() {
             local bytes="$1" workers="$2" duplicates="$3" operations="$4" repeat="$5"
             local label="b${bytes}-w${workers}-d${duplicates}-r${repeat}"
-            mvn -B -pl riddler-integration-tests -am test -Dtest=UploadBenchmarkTest -Dsurefire.failIfNoSpecifiedTests=false -Driddler.benchmark=true -Dbench.bytes="$bytes" -Dbench.workers="$workers" -Dbench.operations="$operations" -Dbench.duplicates="$duplicates" -Dbench.seed=42 2>&1 | tee "benchmark-results/$label.log"
+            mvn -B -pl riddler-integration-tests -am test -Dtest=UploadBenchmarkTest -Dsurefire.failIfNoSpecifiedTests=false -Driddler.benchmark=true -Dbench.bytes="$bytes" -Dbench.workers="$workers" -Dbench.operations="$operations" -Dbench.duplicates="$duplicates" -Dbench.seed=42 -Dbench.metrics.port=19091 2>&1 | tee "benchmark-results/$label.log"
             cp riddler-integration-tests/target/benchmark-upload.csv "benchmark-results/$label.csv"
+            cp riddler-integration-tests/target/benchmark-metrics-before.prom "benchmark-results/$label-before.prom"
+            cp riddler-integration-tests/target/benchmark-metrics-after.prom "benchmark-results/$label-after.prom"
           }
           # Exact historical settings, two independent runs.
           for repeat in 1 2; do
