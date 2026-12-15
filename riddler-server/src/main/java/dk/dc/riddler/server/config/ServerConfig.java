@@ -21,6 +21,9 @@ public record ServerConfig(int port, long maxUploadBytes, String storageType,
         long max = Long.parseLong(value(env, "MAX_UPLOAD_BYTES",
                 Long.toString(UploadPolicy.DEFAULT_MAX_BYTES)));
         var values = new HashMap<String, String>();
+        values.put("CAS_MAX_CONCURRENT_UPLOADS",value(env,"CAS_MAX_CONCURRENT_UPLOADS","32"));
+        values.put("CAS_UPLOAD_BYTE_BUDGET",value(env,"CAS_UPLOAD_BYTE_BUDGET",
+                Long.toString(max > Long.MAX_VALUE/32 ? Long.MAX_VALUE : max*32)));
         values.put("CAS_SINGLE_HOST", value(env, "CAS_SINGLE_HOST", "false"));
         values.put("CAS_TENANT_ID", value(env, "CAS_TENANT_ID", ""));
         values.put("CAS_GC_INTERVAL_MS", value(env, "CAS_GC_INTERVAL_MS", "5000"));

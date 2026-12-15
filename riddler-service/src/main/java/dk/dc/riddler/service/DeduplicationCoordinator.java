@@ -11,7 +11,7 @@ import java.util.*;
 
 /**
  * Single-tenant compatibility facade for shared content. Owns the entire namespace
- * exclusively; all mutation and stream acquisition is serialized initially.
+ * exclusively; publication, retirement and stream acquisition are serialized.
  * Physical stream reads occur outside the monitor.
  */
 public final class DeduplicationCoordinator implements FileStorage {
@@ -19,21 +19,23 @@ public final class DeduplicationCoordinator implements FileStorage {
     private final SharedContentRepository repository;
     private final BlobStore blobs;
     private final StorageOwnership ownership;
+    private final UploadAdmissionController admission;
     private final UploadPolicy policy;
     private final ReaderLeaseManager readers;
     private final ContentVerifier verifier;
     private final UploadPublication publication;
     private final CleanupProcessor cleanup;
-    private boolean closed;
+    private volatile boolean closed;
     private IOException closeFailure;
 
     private DeduplicationCoordinator(TenantId tenant, SharedContentRepository repository,
-                                     BlobStore blobs, StorageOwnership ownership, long maxBytes) {
+                                     BlobStore blobs, StorageOwnership ownership, long maxBytes, int maxConcurrent, long byteBudget) {
         this.tenant = Objects.requireNonNull(tenant);
         this.repository = Objects.requireNonNull(repository);
         this.blobs = Objects.requireNonNull(blobs);
         this.ownership = Objects.requireNonNull(ownership);
         this.policy = new UploadPolicy(maxBytes);
+        this.admission = new UploadAdmissionController(maxConcurrent,byteBudget,maxBytes);
         this.readers = new ReaderLeaseManager(this);
         this.verifier = new ContentVerifier(tenant,blobs,policy);
         this.publication = new UploadPublication(tenant,repository,blobs,policy,verifier,this::ensureOpen);
@@ -44,7 +46,13 @@ public final class DeduplicationCoordinator implements FileStorage {
     public static DeduplicationCoordinator recoverAndOpen(TenantId tenant, SharedContentRepository repository,
                                                           BlobStore blobs, StorageOwnership ownership,
                                                           long maxBytes) throws IOException {
-        var coordinator = new DeduplicationCoordinator(tenant, repository, blobs, ownership, maxBytes);
+        return recoverAndOpen(tenant,repository,blobs,ownership,maxBytes,32,
+                maxBytes > Long.MAX_VALUE/32 ? Long.MAX_VALUE : maxBytes*32);
+    }
+
+    public static DeduplicationCoordinator recoverAndOpen(TenantId tenant, SharedContentRepository repository,
+            BlobStore blobs, StorageOwnership ownership,long maxBytes,int maxConcurrent,long byteBudget) throws IOException {
+        var coordinator = new DeduplicationCoordinator(tenant, repository, blobs, ownership, maxBytes,maxConcurrent,byteBudget);
         coordinator.ensureOpen();
         for (var pending : repository.pendingUploads(tenant)) {
             coordinator.ensureOpen();
@@ -59,14 +67,17 @@ public final class DeduplicationCoordinator implements FileStorage {
         ownership.ensureHeld();
     }
 
-    @Override public synchronized FileRecord save(String name, String contentType, InputStream input)
+    @Override public FileRecord save(String name, String contentType, InputStream input)
             throws IOException {
         ensureOpen();
         Objects.requireNonNull(input);
         var upload = new CandidateUpload(tenant, UUID.randomUUID(), UUID.randomUUID(), BlobId.random(),
                 name, contentType == null || contentType.isBlank() ? "application/octet-stream" : contentType,
                 Instant.now().truncatedTo(ChronoUnit.MICROS));
-        return publication.publish(upload,input,null);
+        try (var permit = admission.acquire()) {
+            ensureOpen();
+            return publication.publish(upload,input,null,this);
+        }
     }
 
     /** Offline import only; preserves logical identity and verifies source bytes. */
@@ -90,7 +101,9 @@ public final class DeduplicationCoordinator implements FileStorage {
             verifier.verifySource(expected,input);
             return expected;
         }
-        return publication.publish(upload,input,expected);
+        try (var permit = admission.acquire()) {
+            return publication.publish(upload,input,expected,this);
+        }
     }
 
     @Override public synchronized Optional<FileRecord> find(UUID id) throws IOException {
@@ -131,6 +144,8 @@ public final class DeduplicationCoordinator implements FileStorage {
             return;
         }
         if (!readers.isEmpty()) throw new IOException("Active download streams must close first");
+        admission.stopAdmission();
+        if (admission.snapshot().active()!=0) throw new IOException("Active uploads must finish before shutdown; retry close");
         closed = true;
         try {
             try (repository; blobs) {

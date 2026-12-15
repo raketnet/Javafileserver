@@ -15,7 +15,7 @@ public final class CasStorageProvider implements StorageProvider {
     @Override public String id() { return "cas"; }
 
     private record Settings(Path root, String url, String user, String password,
-                            TenantId tenant, long maxBytes, Duration interval, int batch) {
+                            TenantId tenant, long maxBytes, Duration interval, int batch, int maxConcurrent, long byteBudget) {
         static Settings read(StorageConfiguration c) {
             if (!"true".equals(c.getOrDefault("CAS_SINGLE_HOST","false")))
                 throw new IllegalArgumentException("CAS requires explicit single-host acknowledgement");
@@ -24,9 +24,13 @@ public final class CasStorageProvider implements StorageProvider {
             long interval = Long.parseLong(c.getOrDefault("CAS_GC_INTERVAL_MS","5000"));
             int batch = Integer.parseInt(c.getOrDefault("CAS_GC_BATCH_SIZE","100"));
             if (interval < 1 || batch < 1 || batch > 10000) throw new IllegalArgumentException("Invalid CAS GC settings");
+            int concurrent=Integer.parseInt(c.getOrDefault("CAS_MAX_CONCURRENT_UPLOADS","32"));
+            long budget=Long.parseLong(c.getOrDefault("CAS_UPLOAD_BYTE_BUDGET",
+                    Long.toString(max > Long.MAX_VALUE/32 ? Long.MAX_VALUE : max*32)));
+            if(concurrent<1 || budget<max) throw new IllegalArgumentException("Invalid CAS admission settings");
             return new Settings(Path.of(c.require("STORAGE_PATH")),c.require("DB_URL"),c.require("DB_USER"),
                     c.require("DB_PASSWORD"),new TenantId(UUID.fromString(c.require("CAS_TENANT_ID"))),
-                    max,Duration.ofMillis(interval),batch);
+                    max,Duration.ofMillis(interval),batch,concurrent,budget);
         }
         PostgresSharedContentRepository repository() { return new PostgresSharedContentRepository(url,user,password); }
         PostgresCasNamespace namespace() { return new PostgresCasNamespace(url,user,password); }
@@ -72,7 +76,7 @@ public final class CasStorageProvider implements StorageProvider {
             s.namespace().verify(id,s.tenant());
             blobs = new FilesystemBlobStore(s.root(),s.maxBytes());
             blobs.recoverStaging();
-            return DeduplicationCoordinator.recoverAndOpen(s.tenant(),repo,blobs,owner,s.maxBytes());
+            return DeduplicationCoordinator.recoverAndOpen(s.tenant(),repo,blobs,owner,s.maxBytes(),s.maxConcurrent(),s.byteBudget());
         } catch (IOException | RuntimeException | Error failure) {
             close(blobs,failure); close(repo,failure); close(owner,failure);
             throw failure;

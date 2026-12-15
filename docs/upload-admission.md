@@ -9,6 +9,11 @@ the publication monitor. A timeout does not release active permits.
 
 The byte budget bounds potential bytes of admitted operations only; existing
 content, retired candidates awaiting cleanup, HTTP multipart staging and other
-processes require separate resource controls. This component is not yet wired
-into runtime. Phase 5.4 will integrate it with lifecycle, candidate staging
-and explicit capacity error mapping. No concurrency behavior changes yet.
+processes require separate resource controls. CAS runtime now uses permits around reservation, staging and publication.
+Default limits are 32 uploads and 32 times the configured maximum file size
+(saturating at Long.MAX_VALUE). Configure CAS_MAX_CONCURRENT_UPLOADS and
+CAS_UPLOAD_BYTE_BUDGET. Candidate streaming is outside the coordinator monitor;
+publication and cleanup remain serialized. Close rejects active uploads, stops
+admission and retains ownership; retry after drain. Reader-only close rejection
+retains existing behavior. A blocking timed shutdown is not implemented yet.
+Offline import remains serialized. HTTP multipart staging is not covered.

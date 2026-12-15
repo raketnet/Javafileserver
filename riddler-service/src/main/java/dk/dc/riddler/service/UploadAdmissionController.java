@@ -28,7 +28,7 @@ final class UploadAdmissionController {
     synchronized Permit acquire() throws IOException {
         if(!accepting) throw new IOException("Upload admission is closed");
         if(active>=maxConcurrent || bytesPerUpload>maxBytes-reservedBytes)
-            throw new IOException("Upload capacity exhausted");
+            throw new dk.dc.riddler.core.UploadCapacityException();
         active++;
         reservedBytes+=bytesPerUpload;
         return new Permit();

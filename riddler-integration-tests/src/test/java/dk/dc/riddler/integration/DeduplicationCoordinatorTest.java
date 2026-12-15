@@ -54,6 +54,41 @@ class DeduplicationCoordinatorTest {
         }
     }
 
+    @Test void blockedUploadDoesNotBlockMetadataOrAnotherUpload() throws Exception {
+        try(var c=open(); var executor=java.util.concurrent.Executors.newFixedThreadPool(2)) {
+            var entered=new java.util.concurrent.CountDownLatch(1);
+            var release=new java.util.concurrent.CountDownLatch(1);
+            var slow=new java.io.InputStream() {
+                boolean done;
+                @Override public int read() throws java.io.IOException {
+                    if(done) return -1;
+                    entered.countDown();
+                    try {
+                        if(!release.await(10,java.util.concurrent.TimeUnit.SECONDS))
+                            throw new java.io.IOException("Test release timed out");
+                    } catch(InterruptedException e) {
+                        Thread.currentThread().interrupt(); throw new java.io.IOException(e);
+                    }
+                    done=true; return 42;
+                }
+            };
+            var pending=executor.submit(()->c.save("slow","text/plain",slow));
+            try {
+                assertTrue(entered.await(5,java.util.concurrent.TimeUnit.SECONDS));
+                var fast=executor.submit(()-> {
+                    var f=save(c,(byte)7);
+                    assertTrue(c.find(f.id()).isPresent());
+                    c.retryCleanup();
+                    return f;
+                });
+                assertNotNull(fast.get(5,java.util.concurrent.TimeUnit.SECONDS));
+                assertThrows(java.io.IOException.class,c::close);
+                assertThrows(java.io.IOException.class,()->save(c,(byte)8));
+            } finally { release.countDown(); }
+            assertNotNull(pending.get(10,java.util.concurrent.TimeUnit.SECONDS));
+        }
+    }
+
     @Test void identicalContentSharesPhysicalGenerationAndReadersProtectIt() throws Exception {
         try (var c = open()) {
             var a = save(c,(byte)1,(byte)2);
