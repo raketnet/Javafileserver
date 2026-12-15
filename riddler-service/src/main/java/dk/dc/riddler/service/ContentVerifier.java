@@ -5,7 +5,7 @@ import dk.dc.riddler.core.cas.*;
 import java.io.*;
 import java.util.*;
 
-/** Bounded-memory content verification; caller holds the coordinator monitor. */
+/** Bounded-memory content verification; caller pins the existing generation. */
 final class ContentVerifier {
     private final TenantId tenant;
     private final BlobStore blobs;
@@ -26,12 +26,12 @@ final class ContentVerifier {
         }
     }
 
-    /** The coordinator monitor prevents retirement/deletion throughout comparison and attach. */
-    void verifyEqual(BlobDescriptor candidate, BlobReference winner) throws IOException {
+    /** Caller retains the physical lease through comparison and attachment. */
+    void verifyEqual(BlobDescriptor candidate, BlobReference winner, InputStream second) throws IOException {
         if (!winner.key().equals(ContentKey.from(tenant, candidate))) {
             throw new StorageException("Content catalog returned an inconsistent key");
         }
-        try (var first = blobs.open(candidate.id()); var second = blobs.open(winner.blob().id())) {
+        try (var first = blobs.open(candidate.id())) {
             byte[] a = new byte[8192], b = new byte[8192];
             long count = 0;
             while (true) {

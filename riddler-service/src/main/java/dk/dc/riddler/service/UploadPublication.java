@@ -13,12 +13,13 @@ final class UploadPublication {
     private final BlobStore blobs;
     private final UploadPolicy policy;
     private final ContentVerifier verifier;
+    private final ReaderLeaseManager readers;
     private final OwnershipCheck ownership;
 
     UploadPublication(TenantId tenant,SharedContentRepository repository,BlobStore blobs,
-                      UploadPolicy policy,ContentVerifier verifier,OwnershipCheck ownership) {
+                      UploadPolicy policy,ContentVerifier verifier,ReaderLeaseManager readers,OwnershipCheck ownership) {
         this.tenant=tenant; this.repository=repository; this.blobs=blobs;
-        this.policy=policy; this.verifier=verifier; this.ownership=ownership;
+        this.policy=policy; this.verifier=verifier; this.readers=readers; this.ownership=ownership;
     }
 
     FileRecord publish(CandidateUpload upload, InputStream input, FileRecord expected, Object monitor) throws IOException {
@@ -33,27 +34,36 @@ final class UploadPublication {
             if (expected != null && (candidate.size()!=expected.size()
                     || !candidate.checksum().equals(expected.checksum())))
                 throw new StorageException("Source content does not match recorded integrity metadata");
-            synchronized (monitor) {
-            var key = ContentKey.from(tenant, candidate);
-            for (int attempt = 0; attempt < 8; attempt++) {
-                ownership.check();
-                var current = repository.active(key);
-                PublicationResult result;
-                if (current.isEmpty()) {
-                    result = repository.publishNew(tenant, upload.operationId(), candidate);
-                } else {
-                    var winner = current.get();
-                    verifier.verifyEqual(candidate, winner);
+            var key = ContentKey.from(tenant,candidate);
+            for (int attempt=0; attempt<8; attempt++) {
+                BlobReference winner;
+                InputStream pinned;
+                synchronized(monitor) {
                     ownership.check();
-                    result = repository.attachVerified(tenant, upload.operationId(), candidate, winner);
+                    var current=repository.active(key);
+                    if(current.isEmpty()) {
+                        var result=repository.publishNew(tenant,upload.operationId(),candidate);
+                        if(result instanceof PublicationResult.Published published)
+                            return published.metadata().toFileRecord();
+                        continue;
+                    }
+                    winner=current.get();
+                    // Acquire the physical lease atomically with observing the active generation.
+                    pinned=readers.open(blobs,winner.blob().id());
                 }
-                if (result instanceof PublicationResult.Published published) {
-                    // Cleanup is intentionally deferred. Publication is already durable.
-                    return published.metadata().toFileRecord();
+                // No coordinator monitor or database transaction across byte comparison.
+                try(pinned) {
+                    verifier.verifyEqual(candidate,winner,pinned);
+                    synchronized(monitor) {
+                        ownership.check();
+                        // Repository checks that this exact generation is still active.
+                        var result=repository.attachVerified(tenant,upload.operationId(),candidate,winner);
+                        if(result instanceof PublicationResult.Published published)
+                            return published.metadata().toFileRecord();
+                    }
                 }
             }
             throw new StorageException("Content catalog changed repeatedly");
-            }
         } catch (IOException | RuntimeException failure) {
             try {
                 ownership.check();

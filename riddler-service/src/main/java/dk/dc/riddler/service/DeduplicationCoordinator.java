@@ -40,7 +40,7 @@ public final class DeduplicationCoordinator implements FileStorage {
         this.admission = new UploadAdmissionController(maxConcurrent,byteBudget,maxBytes);
         this.readers = new ReaderLeaseManager(this);
         this.verifier = new ContentVerifier(tenant,blobs,policy);
-        this.publication = new UploadPublication(tenant,repository,blobs,policy,verifier,this::ensureOpen);
+        this.publication = new UploadPublication(tenant,repository,blobs,policy,verifier,readers,this::ensureOpen);
         this.cleanup = new CleanupProcessor(tenant,repository,blobs,readers,this::ensureOpen);
     }
 
