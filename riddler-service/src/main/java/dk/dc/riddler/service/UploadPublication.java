@@ -63,8 +63,10 @@ final class UploadPublication {
                         // Repository checks that this exact generation is still active.
                         long publicationStart=System.nanoTime();
                         var result=repository.attachVerified(tenant,upload.operationId(),candidate,winner);
-                        if(result instanceof PublicationResult.Published published)
+                        if(result instanceof PublicationResult.Published published) {
+                            CasTelemetry.report(telemetry,CasTelemetry.Stage.ATTACH,CasTelemetry.Outcome.SUCCESS,publicationStart);
                             return published.metadata().toFileRecord();
+                        }
                     }
                 }
             }

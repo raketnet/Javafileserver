@@ -54,7 +54,7 @@ public final class CasStorageProvider implements StorageProvider {
         var registry=new SimpleMeterRegistry();
         DeduplicationCoordinator coordinator;
         try { coordinator=openOffline(configuration,CasMetrics.telemetry(registry)); }
-        catch (IOException | RuntimeException | Error failure) { close(registry,failure); throw failure; }
+        catch (IOException | RuntimeException | Error failure) { close(registry::close,failure); throw failure; }
         GarbageCollector collector = null;
         CasMetrics metrics = null;
         try {
@@ -68,7 +68,7 @@ public final class CasStorageProvider implements StorageProvider {
                 try { collector.close(); } catch (Exception e) { failure.addSuppressed(e); throw failure; }
             }
             close(coordinator,failure);
-            close(registry,failure);
+            close(registry::close,failure);
             throw failure;
         }
     }
@@ -105,7 +105,7 @@ public final class CasStorageProvider implements StorageProvider {
         @Override public FileRecord save(String n,String t,InputStream in) throws IOException { return metrics.upload(n,t,in); }
         @Override public Optional<FileRecord> find(UUID id) throws IOException { return coordinator.find(id); }
         @Override public List<FileRecord> list(int limit,int offset) throws IOException { return coordinator.list(limit,offset); }
-        @Override public InputStream open(UUID id) throws IOException { return coordinator.open(id); }
+        @Override public InputStream open(UUID id) throws IOException { return metrics.download(id); }
         @Override public boolean delete(UUID id) throws IOException { return coordinator.delete(id); }
         @Override public void close() throws IOException { collector.close(); coordinator.drainAndClose(Duration.ofSeconds(30)); metrics.close(); }
     }

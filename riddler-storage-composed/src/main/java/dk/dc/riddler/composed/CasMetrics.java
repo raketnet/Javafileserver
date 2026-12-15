@@ -17,6 +17,8 @@ final class CasMetrics implements AutoCloseable {
     private final Timer success, failure, rejected;
     private final Counter bytes, cleaned, pinned, cleanupFailed;
     private final Timer cleanupTime;
+    private final Counter downloadBytes;
+    private final Timer downloadComplete, downloadPartial, downloadFailure;
 
     CasMetrics(DeduplicationCoordinator coordinator) {
         this(coordinator,new SimpleMeterRegistry());
@@ -31,6 +33,10 @@ final class CasMetrics implements AutoCloseable {
         cleaned=registry.counter("riddler.cas.cleanup.attempts","outcome","completed");
         pinned=registry.counter("riddler.cas.cleanup.attempts","outcome","pinned");
         cleanupFailed=registry.counter("riddler.cas.cleanup.attempts","outcome","failed");
+        downloadBytes=registry.counter("riddler.cas.download.bytes");
+        downloadComplete=registry.timer("riddler.cas.download.duration","outcome","eof");
+        downloadPartial=registry.timer("riddler.cas.download.duration","outcome","closed_without_eof");
+        downloadFailure=registry.timer("riddler.cas.download.duration","outcome","failure");
         cleanupTime=registry.timer("riddler.cas.cleanup.duration");
         Gauge.builder("riddler.cas.upload.active",coordinator,c->c.uploadCapacity().active()).register(registry);
         Gauge.builder("riddler.cas.upload.reserved.bytes",coordinator,c->c.uploadCapacity().reservedBytes()).register(registry);
@@ -67,6 +73,43 @@ final class CasMetrics implements AutoCloseable {
             safely(()->timer.record(System.nanoTime()-start,TimeUnit.NANOSECONDS));
         }
     }
+    InputStream download(java.util.UUID id) throws IOException {
+        long start=System.nanoTime();
+        InputStream source;
+        try { source=coordinator.open(id); }
+        catch(IOException | RuntimeException e) {
+            safely(()->downloadFailure.record(System.nanoTime()-start,TimeUnit.NANOSECONDS));
+            throw e;
+        }
+        return new java.io.FilterInputStream(source) {
+            private boolean eof, failed, finished;
+            private long count;
+            @Override public int read() throws IOException {
+                try {
+                    int n=in.read();
+                    if(n<0) eof=true; else count++;
+                    return n;
+                } catch(IOException | RuntimeException e) { failed=true; throw e; }
+            }
+            @Override public int read(byte[] b,int off,int len) throws IOException {
+                try {
+                    int n=in.read(b,off,len);
+                    if(n<0) eof=true; else count+=n;
+                    return n;
+                } catch(IOException | RuntimeException e) { failed=true; throw e; }
+            }
+            @Override public synchronized void close() throws IOException {
+                if(finished) return;
+                try { super.close(); }
+                catch(IOException | RuntimeException e) { failed=true; throw e; }
+                finished=true;
+                var timer=failed?downloadFailure:eof?downloadComplete:downloadPartial;
+                safely(()->downloadBytes.increment(count));
+                safely(()->timer.record(System.nanoTime()-start,TimeUnit.NANOSECONDS));
+            }
+        };
+    }
+
     GarbageCollector.Batch cleanup(int batchSize) throws IOException {
         long start=System.nanoTime();
         try {

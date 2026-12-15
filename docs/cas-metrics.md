@@ -30,3 +30,12 @@ by timer counts; their ratio estimates acknowledged internal deduplication hits.
 Retry and ambiguous response outcomes are not counted as successful publications.
 DB timings include connection acquisition and transaction overhead; lock timing
 is not pure server-side wait time. No HTTP exporter or download metrics yet.
+
+## Download instrumentation
+
+Download bytes count bytes read through the storage stream, recorded once when
+close succeeds. Duration measures open through successful close, including
+consumer pacing. EOF, close without observed EOF, and failure are distinct;
+close without EOF does not necessarily mean a truncated HTTP response. Skipped
+bytes are not delivered bytes. A failed close retains the underlying lease and
+can be retried. No network delivery guarantee is implied. Export is deferred.
