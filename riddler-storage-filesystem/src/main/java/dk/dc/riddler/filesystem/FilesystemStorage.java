@@ -4,7 +4,6 @@ import java.io.*;
 import java.nio.file.*;
 import java.time.Instant;
 import java.util.*;
-import java.util.stream.*;
 public final class FilesystemStorage implements FileStorage {
  private final Path root;
  private final UploadPolicy uploadPolicy;
@@ -32,7 +31,7 @@ public final class FilesystemStorage implements FileStorage {
     Files.move(metaTemp,meta(id),StandardCopyOption.ATOMIC_MOVE);
    } finally {Files.deleteIfExists(metaTemp);}
    return record;
-  } catch(Exception e){Files.deleteIfExists(temp);Files.deleteIfExists(data(id));Files.deleteIfExists(meta(id));if(e instanceof IOException io)throw io;throw new IOException(e);}
+  } catch(Exception e){for(Path path:List.of(temp,data(id),meta(id))){try{Files.deleteIfExists(path);}catch(IOException cleanup){e.addSuppressed(cleanup);}}if(e instanceof IOException io)throw io;throw new StorageException("Unable to save file",e);}
  }
  public Optional<FileRecord> find(UUID id) throws IOException {
   if(!Files.isRegularFile(meta(id)) || !Files.isRegularFile(data(id))) return Optional.empty();
@@ -44,6 +43,6 @@ public final class FilesystemStorage implements FileStorage {
    var records=new ArrayList<FileRecord>(); for(var p:paths){try {var id=UUID.fromString(p.getFileName().toString().replace(".properties",""));find(id).ifPresent(records::add);}catch(IllegalArgumentException ignored){}}
    return records.stream().sorted(Comparator.comparing(FileRecord::createdAt).reversed().thenComparing(FileRecord::id)).skip(offset).limit(limit).toList(); }
  }
- public InputStream open(UUID id) throws IOException {if(find(id).isEmpty())throw new FileNotFoundException(id.toString());return Files.newInputStream(data(id));}
+ public InputStream open(UUID id) throws IOException {if(find(id).isEmpty())throw new StoredFileNotFoundException(id);try {return Files.newInputStream(data(id));}catch(NoSuchFileException e){throw new StoredFileNotFoundException(id);}}
  public boolean delete(UUID id) throws IOException {if(find(id).isEmpty())return false;Files.deleteIfExists(meta(id));Files.deleteIfExists(data(id));return true;}
 }

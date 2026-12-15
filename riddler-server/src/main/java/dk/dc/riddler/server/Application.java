@@ -31,6 +31,8 @@ public final class Application {
   app.get("/api/v1/files/{id}",ctx->{var id=UUID.fromString(ctx.pathParam("id"));var info=storage.find(id);if(info.isEmpty()){ctx.status(404);return;}ctx.contentType("application/octet-stream");ctx.header("Content-Disposition","attachment; filename=\"download\"");ctx.header("X-Content-Type-Options","nosniff");ctx.result(storage.open(id));});
   app.delete("/api/v1/files/{id}",ctx->ctx.status(storage.delete(UUID.fromString(ctx.pathParam("id")))?204:404));
   app.exception(UploadTooLargeException.class,(e,ctx)->ctx.status(413).json(Map.of("error","Upload too large")));
+  app.exception(StoredFileNotFoundException.class,(e,ctx)->ctx.status(404).json(Map.of("error","File not found")));
+  app.exception(io.javalin.http.HttpResponseException.class,(e,ctx)->ctx.status(e.getStatus()).json(Map.of("error",Objects.toString(e.getMessage(),"Invalid request"))));
   app.exception(IllegalArgumentException.class,(e,ctx)->ctx.status(400).json(Map.of("error",e.getMessage())));
   app.exception(Exception.class,(e,ctx)->{System.err.println("Request failed: "+e);ctx.status(500).json(Map.of("error","Internal server error"));});
   Runtime.getRuntime().addShutdownHook(new Thread(()->{app.stop();try{storage.close();}catch(Exception e){System.err.println(e);}}));
