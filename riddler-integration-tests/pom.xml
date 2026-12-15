@@ -7,6 +7,7 @@
     </parent>
     <artifactId>riddler-integration-tests</artifactId>
     <dependencies>
+        <dependency><groupId>dk.dc.riddler</groupId><artifactId>riddler-storage-composed</artifactId><version>${project.version}</version><scope>test</scope></dependency>
         <dependency>
             <groupId>dk.dc.riddler</groupId>
             <artifactId>riddler-core</artifactId>

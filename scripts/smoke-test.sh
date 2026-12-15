@@ -11,6 +11,7 @@ jar=riddler-server/target/riddler-server-3.0.0-SNAPSHOT.jar
 unzip -p "$jar" META-INF/services/dk.dc.riddler.spi.StorageProvider > "$tmp/providers"
 grep -Fx 'dk.dc.riddler.filesystem.FilesystemStorageProvider' "$tmp/providers"
 grep -Fx 'dk.dc.riddler.postgres.PostgresStorageProvider' "$tmp/providers"
+grep -Fx 'dk.dc.riddler.composed.ComposedStorageProvider' "$tmp/providers"
 PORT=17070 STORAGE_TYPE=filesystem STORAGE_PATH="$tmp/data" java -jar "$jar" > "$tmp/server.log" 2>&1 &
 pid=$!
 for i in {1..30}; do

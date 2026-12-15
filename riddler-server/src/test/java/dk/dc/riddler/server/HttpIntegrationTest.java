@@ -19,7 +19,7 @@ class HttpIntegrationTest {
         var config = new ServerConfig(0, 3, "filesystem",
                 new StorageConfiguration(Map.of("STORAGE_PATH", root.toString(), "MAX_UPLOAD_BYTES", "3")));
         var registry = StorageRegistry.discover(getClass().getClassLoader());
-        assertTrue(registry.ids().containsAll(java.util.Set.of("filesystem", "postgres")));
+        assertTrue(registry.ids().containsAll(java.util.Set.of("filesystem", "postgres", "composed")));
         try (var server = ServerLifecycle.start(config, registry);
              var client = HttpClient.newHttpClient()) {
             String base = "http://localhost:" + server.port();

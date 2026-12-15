@@ -21,6 +21,7 @@ public record ServerConfig(int port, long maxUploadBytes, String storageType,
         long max = Long.parseLong(value(env, "MAX_UPLOAD_BYTES",
                 Long.toString(UploadPolicy.DEFAULT_MAX_BYTES)));
         var values = new HashMap<String, String>();
+        values.put("COMPOSED_SINGLE_HOST", value(env, "COMPOSED_SINGLE_HOST", "false"));
         values.put("STORAGE_PATH", value(env, "STORAGE_PATH", "./data"));
         values.put("DB_URL", value(env, "DB_URL", "jdbc:postgresql://localhost:5432/riddler"));
         values.put("DB_USER", value(env, "DB_USER", "riddler"));
