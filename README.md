@@ -3,9 +3,9 @@
 Riddler is a standalone REST file server and embeddable Java storage engine.
 It uses Java 21, Maven, Javalin, JDBC, HikariCP and Flyway. No Spring or DI container.
 
-**Development status:** phases 1–3 are merged into master. This branch introduces
-experimental content-addressable storage (CAS), with tenant-scoped deduplication
-and periodic garbage collection. CAS runtime integration is under verification.
+**Development status:** phases 1–4 are merged into master. Experimental
+content-addressable storage (CAS), tenant-scoped deduplication and periodic garbage
+collection are CI-verified. Phase 5 focuses on consistency and performance.
 Do not expose any profile to untrusted clients: authentication and authorization
 are not implemented.
 

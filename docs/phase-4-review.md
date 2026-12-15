@@ -19,9 +19,9 @@ physical ownership is claimed.
 ## Remaining review gates
 
 - Regression tests now cover deleted keyset cursors, tenant filtering, failed
-  shutdown and failed stream close. CI must verify the new tests.
+  shutdown and failed stream close. CI #49 verified the new tests.
 - ArchUnit checks internal collaborator visibility; packaged smoke checks all
-  four provider descriptors. CI verification remains required.
+  four provider descriptors. CI #49 verified the rules and smoke test.
 - Startup recovery still materializes entire pending lists; size and monitor
   the backlog before production. A blocked upload can delay other coordinator
   operations including maintenance.
@@ -35,4 +35,4 @@ physical ownership is claimed.
   constructors may perform recovery. Audit all inventories before cutover.
 
 This is an experimental single-host storage profile, not a production readiness
-approval. Merge requires verified CI and completion of the remaining review gates.
+approval. Merged in PR #3; post-merge CI #51 passed. Remaining operational limitations carry into subsequent phases.
