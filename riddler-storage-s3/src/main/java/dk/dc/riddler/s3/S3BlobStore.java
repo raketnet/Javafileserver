@@ -18,6 +18,7 @@ public final class S3BlobStore implements BlobStore {
     private final Path staging;
     private final UploadPolicy policy;
     private final Semaphore slots;
+    private final int maxConcurrent;
 
     /** Owns the client after successful construction. Requires dedicated unversioned namespace. */
     public S3BlobStore(S3Client client,String bucket,String prefix,Path staging,long maxBytes,int maxConcurrent)
@@ -30,6 +31,7 @@ public final class S3BlobStore implements BlobStore {
         this.bucket=bucket;
         this.prefix=prefix;
         this.policy=new UploadPolicy(maxBytes);
+        this.maxConcurrent=maxConcurrent;
         this.slots=new Semaphore(maxConcurrent);
         this.staging=Files.createDirectories(staging.toAbsolutePath().normalize());
     }
@@ -111,6 +113,21 @@ public final class S3BlobStore implements BlobStore {
         if(e.statusCode()!=404) return false;
         String code=e.awsErrorDetails()==null?null:e.awsErrorDetails().errorCode();
         return "NoSuchKey".equals(code) || "NotFound".equals(code) || "404".equals(code);
+    }
+
+    /** Offline only: caller holds exclusive ownership of the dedicated staging root. */
+    public void recoverStaging(StorageOwnership ownership) throws IOException {
+        Objects.requireNonNull(ownership).ensureHeld();
+        // Drain all permits without waiting: reject invocation during a local upload.
+        if(!slots.tryAcquire(maxConcurrent)) throw new IOException("Uploads active during staging recovery");
+        try(var entries=Files.newDirectoryStream(staging,".s3-stage-*.tmp")) {
+            for(Path entry:entries) {
+                ownership.ensureHeld();
+                if(!Files.isRegularFile(entry,LinkOption.NOFOLLOW_LINKS))
+                    throw new IOException("Unexpected entry in staging directory");
+                Files.deleteIfExists(entry);
+            }
+        } finally { slots.release(maxConcurrent); }
     }
 
     @Override public void close() { client.close(); }
