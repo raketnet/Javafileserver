@@ -1,9 +1,8 @@
 package dk.dc.riddler.server;
 import dk.dc.riddler.core.*;
-import dk.dc.riddler.filesystem.FilesystemStorage;
-import dk.dc.riddler.postgres.PostgresStorage;
+import dk.dc.riddler.spi.StorageConfiguration;
+import dk.dc.riddler.spi.StorageRegistry;
 import io.javalin.Javalin;
-import java.nio.file.Path;
 import java.io.*;
 import java.util.*;
 public final class Application  {
@@ -14,12 +13,19 @@ public final class Application  {
     }
     public static void main(String[] args)throws Exception  {
         String storageType=env("STORAGE_TYPE","filesystem");
-        if(!storageType.equalsIgnoreCase("postgres")&&!storageType.equalsIgnoreCase("filesystem"))throw new IllegalArgumentException("Invalid STORAGE_TYPE");
         long maxBytes=Long.parseLong(env("MAX_UPLOAD_BYTES","26214400"));
         if(maxBytes<=0||maxBytes>Long.MAX_VALUE-1048576)throw new IllegalArgumentException("Invalid MAX_UPLOAD_BYTES");
         int port=Integer.parseInt(env("PORT","7070"));
         if(port<1||port>65535)throw new IllegalArgumentException("Invalid PORT");
-        FileStorage storage=storageType.equalsIgnoreCase("postgres") ? new PostgresStorage(env("DB_URL","jdbc:postgresql://localhost:5432/riddler"),env("DB_USER","riddler"),env("DB_PASSWORD","riddler"),maxBytes) : new FilesystemStorage(Path.of(env("STORAGE_PATH","./data")),maxBytes);
+        var registry = StorageRegistry.discover(Application.class.getClassLoader());
+        var values = new HashMap<String, String>();
+        values.put("STORAGE_PATH", env("STORAGE_PATH", "./data"));
+        values.put("DB_URL", env("DB_URL", "jdbc:postgresql://localhost:5432/riddler"));
+        values.put("DB_USER", env("DB_USER", "riddler"));
+        values.put("DB_PASSWORD", env("DB_PASSWORD", "riddler"));
+        values.put("MAX_UPLOAD_BYTES", Long.toString(maxBytes));
+        FileStorage storage = registry.require(storageType.toLowerCase(Locale.ROOT))
+                .open(new StorageConfiguration(values));
         var app=Javalin.create(c->c.http.maxRequestSize=maxBytes+1048576);
         app.get("/health",ctx->ctx.json(Map.of("status","UP")));
         app.get("/health/live",ctx->ctx.json(Map.of("status","UP")));

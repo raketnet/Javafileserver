@@ -22,6 +22,12 @@ classDiagram
   }
   FileStorage <|.. FilesystemStorage
   FileStorage <|.. PostgresStorage
+  Application --> StorageRegistry
+  StorageRegistry --> StorageProvider
+  StorageProvider <|.. FilesystemStorageProvider
+  StorageProvider <|.. PostgresStorageProvider
+  FilesystemStorageProvider --> FilesystemStorage
+  PostgresStorageProvider --> PostgresStorage
   Application --> FileStorage
 ```
 
@@ -48,3 +54,7 @@ erDiagram
 - SHA-256 and size are persisted on insert; Flyway V2 backfills existing rows. Metadata reads do not hash file data.
 - Both adapters enforce the shared core UploadPolicy; callers retain ownership of upload streams and must close download streams.
 - A production deployment should define identity, authorization and upload scanning policies.
+
+## Plugin discovery
+
+The server discovers trusted providers through Java ServiceLoader. Storage adapters are runtime dependencies; their service descriptors are merged into the executable JAR by Maven Shade. Only the selected provider opens resources. Built-in configuration keys remain unchanged. Third-party configuration namespaces and extension loading are future work.
