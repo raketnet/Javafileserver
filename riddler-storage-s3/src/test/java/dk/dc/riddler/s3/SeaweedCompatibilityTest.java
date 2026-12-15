@@ -31,6 +31,7 @@ class SeaweedCompatibilityTest {
                     .build()) {
                 String bucket="riddler-compatibility";
                 client.createBucket(b->b.bucket(bucket));
+                verifyChecksumEnforcement(client,bucket);
                 for(int i=0;i<20;i++) {
                     String key="race-"+i;
                     var ready=new CountDownLatch(2);
@@ -51,6 +52,24 @@ class SeaweedCompatibilityTest {
                 }
             }
         }
+    }
+
+    private static void verifyChecksumEnforcement(S3Client client,String bucket) throws Exception {
+        byte[] payload="checksum-probe".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        var digest=java.security.MessageDigest.getInstance("SHA-256");
+        String correct=java.util.Base64.getEncoder().encodeToString(digest.digest(payload));
+        String wrong=java.util.Base64.getEncoder().encodeToString(new byte[32]);
+        client.putObject(PutObjectRequest.builder().bucket(bucket).key("valid-checksum")
+                .ifNoneMatch("*").checksumSHA256(correct).build(),RequestBody.fromBytes(payload));
+        assertArrayEquals(payload,client.getObjectAsBytes(r->r.bucket(bucket).key("valid-checksum")).asByteArray());
+        var rejected=assertThrows(S3Exception.class,()->client.putObject(
+                PutObjectRequest.builder().bucket(bucket).key("invalid-checksum")
+                    .ifNoneMatch("*").checksumSHA256(wrong).build(),RequestBody.fromBytes(payload)),
+                "Backend must reject incorrect SHA-256 rather than silently accepting it");
+        assertEquals(400,rejected.statusCode());
+        var missing=assertThrows(S3Exception.class,()->client.getObjectAsBytes(
+                r->r.bucket(bucket).key("invalid-checksum")));
+        assertEquals(404,missing.statusCode(),"Rejected upload must not publish an object");
     }
 
     private static boolean attempt(S3Client client,String bucket,String key,String value,
