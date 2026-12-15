@@ -1,0 +1,19 @@
+# Riddler roadmap
+
+Goal: lightweight modular Java content storage engine for embedded, standalone and distributed environments.
+
+1. Foundation and reliability (completed; CI verified).
+2. Clean architecture and plugin foundation: service layer, SPI, registry, existing provider adapters, shared contract tests, Testcontainers, architecture checks.
+3. Separate metadata and blob storage, including explicit publication and recovery protocol.
+4. Content-addressable storage and tenant-scoped deduplication.
+5. Storage consistency, streaming and performance.
+6. S3-compatible storage adapter (evaluate SeaweedFS).
+7. Security and authorization (required before exposure to untrusted clients).
+8. Content processing extensions (evaluate Tika and ClamAV).
+9. Versioning and lifecycle.
+10. Advanced API and Java SDK (evaluate tus and range requests).
+11. Benchmark and quality gates.
+12. Production readiness.
+
+Tests, documentation and security checks are continuous. Candidate dependencies require
+license, compatibility and maintenance review before adoption. No Spring; Java 21 baseline.

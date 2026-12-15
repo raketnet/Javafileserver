@@ -31,6 +31,7 @@ paths:
       responses:
         '201': {description: Created}
         '400': {description: Invalid upload}
+        '413': {description: Upload exceeds configured size limit}
   /api/v1/files/{id}:
     parameters:
       - {name: id, in: path, required: true, schema: {type: string, format: uuid}}

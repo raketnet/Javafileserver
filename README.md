@@ -87,10 +87,12 @@ sequenceDiagram
 | `PORT` | `7070` | HTTP port |
 | `STORAGE_TYPE` | `filesystem` | `filesystem` or `postgres` |
 | `STORAGE_PATH` | `./data` | Filesystem directory |
-| `MAX_UPLOAD_BYTES` | `26214400` | Upload size limit |
+| `MAX_UPLOAD_BYTES` | `26214400` | Upload size limit in bytes, enforced by both storage adapters |
 | `DB_URL` | `jdbc:postgresql://localhost:5432/riddler` | JDBC URL |
 | `DB_USER` | `riddler` | Database user |
 | `DB_PASSWORD` | `riddler` | Database password; override in deployment |
+
+Embedded storage constructors enforce a 25 MiB default upload limit; overloads accept an explicit byte limit. HTTP uploads exceeding the configured limit return 413. Callers own upload streams and must close download streams.
 
 ## Limitations / production hardening
 
