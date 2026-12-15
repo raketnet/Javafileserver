@@ -18,7 +18,8 @@ class CasRuntimeMaintenanceTest {
     }
 
     @Test void recordsIndependentSweepMetricsAndPreservesFailures() throws Exception {
-        try(var registry=new SimpleMeterRegistry()) {
+        var registry=new SimpleMeterRegistry();
+        try {
             var task=ReconciliationMetrics.instrument(registry,n->new GarbageCollector.Batch(2,0,1));
             assertEquals(2,task.run(3).completed());
             assertEquals(2.0,registry.get("riddler.cas.reconciliation.attempts").tag("outcome","completed").counter().count());
@@ -27,6 +28,6 @@ class CasRuntimeMaintenanceTest {
             assertThrows(IOException.class,()->failing.run(3));
             assertEquals(1.0,registry.get("riddler.cas.reconciliation.run.failures").counter().count());
             assertEquals(2,registry.get("riddler.cas.reconciliation.duration").timer().count());
-        }
+        } finally { registry.close(); }
     }
 }
