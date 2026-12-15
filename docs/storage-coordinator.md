@@ -16,4 +16,15 @@ to simplify state transitions. Download reads occur outside the monitor. It is n
 a throughput-optimized implementation. External exclusive ownership must be held
 through startup, operation and shutdown; no runtime provider is registered yet.
 The filesystem staging cleanup is also a responsibility of the exclusive startup
-sequence. Recovery and failure-injection tests are required before runtime activation.
+sequence.
+
+## Failure-injection coverage
+
+StorageCoordinatorTest uses stateful in-memory doubles to simulate failed and
+ambiguous reservations, publication before/after commit, blob publication response
+loss, physical deletion failure, cleanup acknowledgement failure, interrupted and
+oversized uploads, startup reconciliation and overlapping reader leases. Reopening
+the coordinator retains the doubles' state to model persisted operations, not an
+actual process crash. These tests complement the PostgreSQL and filesystem adapter
+tests; real cross-adapter restart, thread races and ownership enforcement remain
+required before runtime activation.
