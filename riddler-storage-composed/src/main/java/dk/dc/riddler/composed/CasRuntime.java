@@ -41,25 +41,35 @@ final class CasRuntime {
             if(registry instanceof PrometheusMeterRegistry prometheus)
                 endpoint=MetricsEndpoint.start(metricsPort,prometheus::scrape);
             if(opened.reconciliation()!=null) {
-                reconciliation=new GarbageCollector(opened.reconciliation(),opened.reconciliationInterval(),opened.reconciliationBatch());
+                reconciliation=new GarbageCollector(ReconciliationMetrics.instrument(registry,opened.reconciliation()),opened.reconciliationInterval(),opened.reconciliationBatch());
                 reconciliation.start();
             }
             collector.start();
             return new ManagedStorage(coordinator,collector,reconciliation,metrics,endpoint);
         } catch (IOException | RuntimeException | Error failure) {
             close(endpoint,failure);
-            if(reconciliation!=null) {
-                try { reconciliation.close(); } catch(Exception e) { failure.addSuppressed(e); throw failure; }
-            }
-            if (collector != null) {
-                try { collector.close(); } catch (Exception e) { failure.addSuppressed(e); throw failure; }
-            }
+            try { stopWorkers(collector,reconciliation); }
+            catch(IOException e) { failure.addSuppressed(e); throw failure; }
             close(coordinator,failure);
             close(registry::close,failure);
             throw failure;
         }
     }
 
+
+    /** Attempt both stops even if one fails; never close shared resources on failure. */
+    static void stopWorkers(AutoCloseable first,AutoCloseable second) throws IOException {
+        IOException failure=null;
+        for(var worker:new AutoCloseable[]{first,second}) {
+            if(worker==null) continue;
+            try { worker.close(); }
+            catch(Exception e) {
+                if(failure==null) failure=new IOException("CAS maintenance shutdown failed; ownership retained",e);
+                else failure.addSuppressed(e);
+            }
+        }
+        if(failure!=null) throw failure;
+    }
 
     private static void close(AutoCloseable resource,Throwable failure) {
         if(resource!=null) try { resource.close(); } catch(Exception e) { failure.addSuppressed(e); }
@@ -72,7 +82,7 @@ final class CasRuntime {
         @Override public List<FileRecord> list(int limit,int offset) throws IOException { return coordinator.list(limit,offset); }
         @Override public InputStream open(UUID id) throws IOException { return metrics.download(id); }
         @Override public boolean delete(UUID id) throws IOException { return coordinator.delete(id); }
-        @Override public void close() throws IOException { if(endpoint!=null) endpoint.close(); collector.close(); if(reconciliation!=null) reconciliation.close(); coordinator.drainAndClose(Duration.ofSeconds(30)); metrics.close(); }
+        @Override public void close() throws IOException { if(endpoint!=null) endpoint.close(); stopWorkers(collector,reconciliation); coordinator.drainAndClose(Duration.ofSeconds(30)); metrics.close(); }
     }
 
 

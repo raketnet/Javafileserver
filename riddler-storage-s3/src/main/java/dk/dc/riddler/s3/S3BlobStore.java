@@ -19,6 +19,7 @@ public final class S3BlobStore implements BlobStore {
     private final UploadPolicy policy;
     private final Semaphore slots;
     private final int maxConcurrent;
+    private volatile Throwable stagingFailure;
 
     /** Owns the client after successful construction. Requires dedicated unversioned namespace. */
     public S3BlobStore(S3Client client,String bucket,String prefix,Path staging,long maxBytes,int maxConcurrent)
@@ -45,10 +46,12 @@ public final class S3BlobStore implements BlobStore {
     @Override public BlobDescriptor put(BlobId id,InputStream content) throws IOException {
         String key=key(id);
         Objects.requireNonNull(content);
+        if(stagingFailure!=null) throw new IOException("S3 staging cleanup failed; restart after exclusive recovery",stagingFailure);
         if(!slots.tryAcquire()) throw new UploadCapacityException();
         Path file=null;
         Throwable failure=null;
         try {
+            if(stagingFailure!=null) throw new IOException("S3 staging cleanup failed; restart after exclusive recovery",stagingFailure);
             file=Files.createTempFile(staging,".s3-stage-",".tmp");
             var hash=digest();
             long size;
@@ -72,6 +75,7 @@ public final class S3BlobStore implements BlobStore {
             try {
                 if(file!=null) Files.deleteIfExists(file);
             } catch(IOException | RuntimeException e) {
+                stagingFailure=e;
                 if(failure!=null) failure.addSuppressed(e); else throw e;
             } finally { slots.release(); }
         }
