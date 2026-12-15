@@ -7,7 +7,7 @@ Goal: lightweight modular Java content storage engine for embedded, standalone a
 3. Separate metadata and blob storage (completed; merged): composed experimental single-host provider, durable journal, namespace binding and offline migration.
 4. Content-addressable storage and tenant-scoped deduplication (completed; merged, CI #49 and #51).
 5. Storage consistency, streaming and performance (completed; merged PR #4, post-merge CI #76; [review](phase-5-review.md)).
-6. S3-compatible storage adapter (started; [phase plan](phase-6-plan.md)).
+6. S3-compatible storage adapter (implemented and integration-tested; final review and merge pending; [phase plan](phase-6-plan.md), [review](phase-6-review.md), [benchmarks](phase-6-performance-results.md)).
 7. Security and authorization (required before exposure to untrusted clients).
 8. Content processing extensions (evaluate Tika and ClamAV).
 9. Versioning and lifecycle.

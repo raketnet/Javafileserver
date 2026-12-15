@@ -18,8 +18,8 @@ S3_PREFIX (trailing slash), S3_ACCESS_KEY, S3_SECRET_KEY, S3_ALLOW_HTTP (false).
 Remote sweep defaults: CAS_S3_RECONCILE_INTERVAL_MS=30000,
 CAS_S3_RECONCILE_BATCH_SIZE=10. SDK API timeout 30s, attempt timeout 10s.
 Shutdown stops both workers before closing coordinator resources.
-CI #88 passed the direct provider integration test. Server configuration and
-packaged registration are covered by the subsequent CI gate. No production or
+CI #89 verified ServiceLoader integration, server configuration and packaged
+registration. CI #99 verified the subsequent review fixes. No production or
 multi-host claim.
 
 Provision offline after creating the dedicated bucket, database and root:
@@ -37,3 +37,12 @@ Startup and provisioning now require successful GetBucketVersioning and reject
 any nonempty versioning status, including Suspended. Credentials must permit
 this operation. Operators must prevent later changes to versioning and lifecycle
 configuration; startup validation is not continuous policy enforcement.
+
+When stage deletion fails, subsequent uploads fail closed until restart and
+exclusive recovery; already admitted uploads may finish. Downloads remain
+available subject to backend health. Investigate filesystem errors before restart.
+Remote reconciliation exposes riddler.cas.reconciliation.duration,
+riddler.cas.reconciliation.attempts (completed/failed) and
+riddler.cas.reconciliation.run.failures. A completed attempt does not imply
+that a physical object existed or bytes were reclaimed. Both maintenance
+workers are stopped before closing shared resources; stop failure retains ownership.

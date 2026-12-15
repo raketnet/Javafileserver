@@ -1,6 +1,6 @@
 # ADR 0005 — Remote immutable blob storage
 
-Status: proposed; implementation gated by compatibility and recovery tests.
+Status: implemented for experimental single-host CAS-S3; final dependency review and merge pending. Not a production approval.
 
 ## Context
 
@@ -31,8 +31,7 @@ than implementing a second deduplication engine.
   Multipart is deferred until conditional completion and abort/recovery tests.
 - ETag is not SHA-256. Store explicit digest metadata and verify the backend's
   integrity-check capability. The descriptor must represent actual bytes;
-  decide whether find rehashes content or uses verified metadata before
-  contract implementation. Do not silently weaken existing semantics.
+  find rehashes actual downloaded content rather than trusting metadata. Do not silently weaken existing semantics.
 - Distinguish authoritative missing from authentication, timeout, transport,
   or server failures. Never convert uncertain outcome into absence.
   Close HTTP response streams and SDK clients deterministically.
@@ -47,6 +46,18 @@ than implementing a second deduplication engine.
 - Endpoint, region, credentials, bucket and prefix are trusted configuration.
   No credential logging, public bucket, or arbitrary request-controlled URL.
   Local HTTP permitted only for explicit development/test configuration.
+
+## Implementation evidence
+
+CI #93 verified conditional create races and rejection of incorrect SHA-256
+against SeaweedFS 4.57. CI #95 verified fail-closed bucket versioning policy.
+CI #99 verified the latest staging failure, worker shutdown and separate
+reconciliation metrics changes. The database, local remote-binding directory
+and remote marker share a namespace UUID; database tenant binding is verified.
+CLEANED generation identities are permanently retained and swept periodically.
+The migration CLI preserves logical records via a separate offline snapshot.
+The benchmark measured 7,200 successful uploads in 72 scenarios; no production
+capacity claim. See the phase 6 review for outstanding qualification gates.
 
 ## Alternatives
 

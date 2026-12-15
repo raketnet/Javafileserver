@@ -5,7 +5,7 @@ It uses Java 21, Maven, Javalin, JDBC, HikariCP and Flyway. No Spring or DI cont
 
 **Development status:** phases 1–5 are merged into master. Experimental
 content-addressable storage (CAS), tenant-scoped deduplication and periodic garbage
-collection are CI-verified. Phase 5 adds bounded parallel CAS uploads, paged recovery and optional local metrics. Phase 6 evaluates an S3-compatible blob adapter.
+collection are CI-verified. Phase 5 adds bounded parallel CAS uploads, paged recovery and optional local metrics. Phase 6 adds the experimental CAS-S3 profile, remote recovery and offline migration; implemented on the phase 6 branch, pending merge.
 Do not expose any profile to untrusted clients: authentication and authorization
 are not implemented.
 
@@ -21,6 +21,12 @@ flowchart TD
     Registry --> PG["postgres provider"]
     Registry --> CP["composed provider"]
     Registry --> CAS["cas provider"]
+    Registry --> S3CAS["cas-s3 provider"]
+    S3CAS --> DC
+    S3CAS --> RR["RemoteReconciliation"]
+    RR --> BP
+    RR --> CC["CleanedGenerationCatalog"]
+    CC --> DB
     FS -. implements .-> Port
     PG -. implements .-> Port
     CP --> SC["StorageCoordinator"]
@@ -35,7 +41,8 @@ flowchart TD
     DC --> BP
     MP --> DB[("PostgreSQL 17")]
     CR --> DB
-    BP --> Disk["Immutable local blobs"]
+    BP --> Disk["Immutable local blobs (local profile)"]
+    BP --> S3["S3 immutable blobs (remote profile)"]
     FS --> Disk
     PG --> DB
 ```
@@ -52,10 +59,11 @@ trusted plugins at startup; only the selected provider opens resources.
 | `postgres` | PostgreSQL | PostgreSQL bytea | Single database; driver buffering on downloads |
 | `composed` | PostgreSQL journal | Immutable local blobs | Phase 3, explicit recovery and local ownership |
 | `cas` | PostgreSQL shared catalog | Immutable local blobs | Phase 4, deduplication and periodic cleanup; experimental |
+| `cas-s3` | PostgreSQL shared catalog | S3-compatible immutable blobs | Phase 6, single-host ownership, remote reconciliation; experimental |
 
-Composed and CAS require dedicated local storage roots, separate PostgreSQL
+Composed, CAS and CAS-S3 require dedicated local storage roots, separate PostgreSQL
 databases, explicit offline provisioning and one active coordinator per namespace.
-They are not distributed storage or HA solutions.
+CAS-S3 uses remote object storage but none of these profiles provides distributed coordinator ownership or HA.
 
 ## Maven modules
 
@@ -66,10 +74,11 @@ They are not distributed storage or HA solutions.
 | `riddler-service` | FileService, coordinators, recovery, migration and garbage collection |
 | `riddler-storage-filesystem` | Legacy filesystem, immutable blob store, local ownership and markers |
 | `riddler-storage-postgres` | Legacy bytea, metadata and CAS repositories, Flyway migrations |
-| `riddler-storage-composed` | Composed and CAS provider composition, provisioning and migration CLI |
+| `riddler-storage-s3` | Immutable S3 blobs, bounded staging, namespace and SDK client factory |
+| `riddler-storage-composed` | Composed, CAS and CAS-S3 provider composition, provisioning and migration CLI |
 | `riddler-server` | Javalin REST, OpenAPI, Swagger and executable JAR |
 | `riddler-test-support` | Reusable storage and blob contract tests |
-| `riddler-integration-tests` | Cross-adapter tests with PostgreSQL and real filesystem |
+| `riddler-integration-tests` | Cross-adapter tests with PostgreSQL, filesystem and SeaweedFS |
 
 ```mermaid
 flowchart LR
@@ -83,6 +92,8 @@ flowchart LR
     Composed["composed composition module"] --> Service
     Composed --> FS["filesystem"]
     Composed --> PG["postgres"]
+    Composed --> S3["s3"]
+    S3 --> Core
 ```
 
 ## Quick start (local development)
@@ -182,6 +193,23 @@ generation is shared after successful comparison. The unused candidate is
 deleted asynchronously. See [CAS profile](docs/cas-storage.md).
 Do not reuse a phase 3 database or root. Phase 3-to-CAS migration uses an explicit offline snapshot copy; see [CAS migration](docs/cas-migration.md).
 
+### CAS-S3 profile (phase 6, experimental)
+
+Provision a separate empty database and local root and a dedicated, pre-created
+unversioned S3 bucket/prefix. Configure the S3 endpoint and credentials and set
+both CAS_SINGLE_HOST and CAS_S3_SINGLE_HOST to true. Use HTTPS except in
+explicit local development. See [runtime setup](docs/cas-s3-runtime.md)
+and [offline migration](docs/cas-s3-migration.md).
+
+```bash
+# With all required database, tenant and S3 variables already configured:
+java -cp "$JAR" dk.dc.riddler.composed.CasS3StorageProvider initialize
+STORAGE_TYPE=cas-s3 java -jar "$JAR"
+```
+
+Never share the namespace between hosts. See [remote recovery](docs/s3-remote-recovery.md)
+and [performance results](docs/phase-6-performance-results.md).
+
 ## HTTP API
 
 | Method | Endpoint | Purpose |
@@ -253,7 +281,7 @@ operations only after exclusive ownership and namespace verification.
 | Variable | Default | Description |
 |---|---|---|
 | PORT | 7070 | HTTP listener port |
-| STORAGE_TYPE | filesystem | filesystem / postgres / composed / cas |
+| STORAGE_TYPE | filesystem | filesystem / postgres / composed / cas / cas-s3 |
 | STORAGE_PATH | ./data | Local storage directory |
 | MAX_UPLOAD_BYTES | 26214400 | Maximum upload bytes (25 MiB) |
 | DB_URL | jdbc:postgresql://localhost:5432/riddler | JDBC URL |
@@ -267,6 +295,14 @@ operations only after exclusive ownership and namespace verification.
 | CAS_MAX_CONCURRENT_UPLOADS | 32 | Maximum admitted concurrent uploads |
 | CAS_UPLOAD_BYTE_BUDGET | 32 × MAX_UPLOAD_BYTES (saturated at Long.MAX_VALUE) | Worst-case admitted candidate capacity, not disk quota |
 | CAS_METRICS_PORT | 0 | Optional IPv4 loopback Prometheus listener, disabled by default |
+| CAS_S3_SINGLE_HOST | false | Explicit remote single-host acknowledgement |
+| CAS_S3_RECONCILE_INTERVAL_MS | 30000 | Remote sweep fixed delay |
+| CAS_S3_RECONCILE_BATCH_SIZE | 10 | Remote sweep batch size (1–10000) |
+| S3_ENDPOINT | required for CAS-S3 | Trusted S3 endpoint |
+| S3_REGION | us-east-1 | Signing region |
+| S3_BUCKET, S3_PREFIX | required for CAS-S3 | Dedicated bucket and prefix ending in slash |
+| S3_ACCESS_KEY, S3_SECRET_KEY | required for CAS-S3 | Trusted credentials |
+| S3_ALLOW_HTTP | false | Explicit development-only HTTP opt-in |
 
 Development credentials are not production secrets. Embedded callers retain
 ownership of upload streams and must close download streams.
@@ -290,6 +326,8 @@ for the full suite. See the [CI workflow](.github/workflows/maven.yml).
 - Legacy filesystem/PostgreSQL to Composed: explicit offline snapshot copy;
   see [migration guide](docs/legacy-migration.md). No destructive automatic migration.
 - Composed to CAS: explicit offline snapshot copy; see [CAS migration](docs/cas-migration.md). Never switch profiles against existing data.
+- Local CAS to CAS-S3: explicit [offline snapshot migration](docs/cas-s3-migration.md).
+- CAS-S3 retains CLEANED tombstones for recurring late-write reconciliation; sweep cost grows with history. No automatic compaction.
 - Use coordinated backups of database and binary root. Do not copy namespace
   markers into another live root or run legacy writers on a dedicated namespace.
 - Composed/CAS use cooperative single-host ownership, not distributed fencing.
@@ -311,4 +349,5 @@ for the full suite. See the [CI workflow](.github/workflows/maven.yml).
 - [CAS ADR](docs/adr/0003-content-addressable-storage.md), [core contracts](docs/cas-contracts.md),
   [catalog](docs/cas-postgres-catalog.md), [repository](docs/cas-repository.md),
   [coordinator](docs/cas-coordinator.md) and [runtime](docs/cas-storage.md)
+- [Remote storage ADR](docs/adr/0005-s3-blob-storage.md), [phase 6 review](docs/phase-6-review.md), [dependency review](docs/dependency-review.md)
 - [Roadmap](docs/roadmap.md) and [phase 3 review](docs/phase-3-review.md)
