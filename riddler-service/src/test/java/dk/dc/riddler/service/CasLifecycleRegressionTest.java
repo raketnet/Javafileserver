@@ -18,7 +18,7 @@ class CasLifecycleRegressionTest {
         SharedContentRepository repo=(SharedContentRepository)java.lang.reflect.Proxy.newProxyInstance(
                 SharedContentRepository.class.getClassLoader(),new Class<?>[]{SharedContentRepository.class},
                 (proxy,method,args)->switch(method.getName()) {
-                    case "pendingUploads","pendingCleanups" -> List.of();
+                    case "pendingUploads","pendingCleanups","pendingPage","cleanupPage" -> List.of();
                     case "close" -> null;
                     default -> throw new AssertionError(method.getName());
                 });
@@ -34,6 +34,44 @@ class CasLifecycleRegressionTest {
         assertThrows(IOException.class,c::close);
         assertFalse(released.get());
         assertThrows(IOException.class,()->c.list(1,0));
+    }
+
+    @Test void closeWithActiveReaderStopsAdmissionUntilRetry() throws Exception {
+        var tenant=new TenantId(UUID.randomUUID());
+        var id=UUID.randomUUID();
+        var descriptor=new BlobDescriptor(BlobId.random(),1,"0".repeat(64));
+        var reference=new BlobReference(ContentKey.from(tenant,descriptor),descriptor);
+        var file=new SharedFileMetadata(tenant,new FileMetadata(id,"a","text/plain",descriptor,
+                java.time.Instant.now()),reference);
+        var released=new AtomicBoolean();
+        StorageOwnership owner=new StorageOwnership() {
+            public void ensureHeld() {}
+            public void close() { released.set(true); }
+        };
+        SharedContentRepository repo=(SharedContentRepository)java.lang.reflect.Proxy.newProxyInstance(
+                SharedContentRepository.class.getClassLoader(),new Class<?>[]{SharedContentRepository.class},
+                (proxy,method,args)->switch(method.getName()) {
+                    case "pendingPage","cleanupPage" -> List.of();
+                    case "find" -> Optional.of(file);
+                    case "close" -> null;
+                    default -> throw new AssertionError(method.getName());
+                });
+        BlobStore blobs=new BlobStore() {
+            public BlobDescriptor put(BlobId id,InputStream in) { throw new AssertionError(); }
+            public Optional<BlobDescriptor> find(BlobId id) { throw new AssertionError(); }
+            public InputStream open(BlobId id) { return new ByteArrayInputStream(new byte[]{1}); }
+            public boolean delete(BlobId id) { throw new AssertionError(); }
+        };
+        var c=DeduplicationCoordinator.recoverAndOpen(tenant,repo,blobs,owner,16);
+        try(var stream=c.open(id)) {
+            assertThrows(IOException.class,c::close);
+            assertFalse(released.get());
+            assertThrows(UploadCapacityException.class,()->c.open(id));
+            assertThrows(UploadCapacityException.class,()->c.save("b","text/plain",new ByteArrayInputStream(new byte[]{2})));
+            assertEquals(1,stream.read());
+        }
+        c.close();
+        assertTrue(released.get());
     }
 
     @Test void readerLeaseIsRetainedWhenUnderlyingCloseFails() throws Exception {

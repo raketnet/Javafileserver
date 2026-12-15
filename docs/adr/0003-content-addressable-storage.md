@@ -1,6 +1,6 @@
 # ADR 0003: Tenant-scoped content identity and shared immutable blobs
 
-Status: Proposed design for phase 4; no runtime behavior changed.
+Status: Accepted and implemented in phase 4 (experimental single-host CAS). The initial implementation uses a global catalog mutation lock; finer-grained locking is evaluated in ADR 0004.
 
 ## Context and decision
 

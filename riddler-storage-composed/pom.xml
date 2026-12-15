@@ -3,6 +3,9 @@
     <parent><groupId>dk.dc.riddler</groupId><artifactId>riddler-parent</artifactId><version>3.0.0-SNAPSHOT</version></parent>
     <artifactId>riddler-storage-composed</artifactId>
     <dependencies>
+        <dependency><groupId>io.micrometer</groupId><artifactId>micrometer-registry-prometheus</artifactId><version>1.15.12</version></dependency>
+        <dependency><groupId>org.junit.jupiter</groupId><artifactId>junit-jupiter</artifactId><version>${junit.version}</version><scope>test</scope></dependency>
+        <dependency><groupId>io.micrometer</groupId><artifactId>micrometer-core</artifactId><version>1.15.12</version></dependency>
         <dependency><groupId>dk.dc.riddler</groupId><artifactId>riddler-core</artifactId><version>${project.version}</version></dependency>
         <dependency><groupId>dk.dc.riddler</groupId><artifactId>riddler-spi</artifactId><version>${project.version}</version></dependency>
         <dependency><groupId>dk.dc.riddler</groupId><artifactId>riddler-service</artifactId><version>${project.version}</version></dependency>

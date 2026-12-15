@@ -23,6 +23,7 @@ final class ReaderLeaseManager {
                     released=true;
                     synchronized(monitor) {
                         readers.computeIfPresent(blob,(id,count)->count==1?null:count-1);
+                        monitor.notifyAll();
                     }
                 }
             };

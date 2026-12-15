@@ -23,8 +23,14 @@ public final class PostgresSharedContentRepository implements SharedContentRepos
               AND r.blob_id=b.blob_id
             """;
     private final HikariDataSource pool;
+    private final CasTelemetry telemetry;
 
     public PostgresSharedContentRepository(String url, String user, String password) {
+        this(url,user,password,CasTelemetry.NONE);
+    }
+
+    public PostgresSharedContentRepository(String url,String user,String password,CasTelemetry telemetry) {
+        this.telemetry=Objects.requireNonNull(telemetry);
         var config = new HikariConfig();
         config.setJdbcUrl(url);
         config.setUsername(user);
@@ -48,24 +54,34 @@ public final class PostgresSharedContentRepository implements SharedContentRepos
     }
 
     private <T> T read(Work<T> work) throws IOException {
+        long start=System.nanoTime();
+        var outcome=CasTelemetry.Outcome.FAILURE;
         try (var c = pool.getConnection()) {
-            return work.run(c);
+            T result=work.run(c);
+            outcome=CasTelemetry.Outcome.SUCCESS;
+            return result;
         } catch (SQLException e) {
             throw new StorageException("CAS read failed", e);
-        }
+        } finally { CasTelemetry.report(telemetry,CasTelemetry.Stage.DB_READ,outcome,start); }
     }
 
     private <T> T mutate(Work<T> work) throws IOException {
+        long start=System.nanoTime();
+        var outcome=CasTelemetry.Outcome.FAILURE;
         try (var c = pool.getConnection()) {
             c.setTransactionIsolation(Connection.TRANSACTION_READ_COMMITTED);
             c.setAutoCommit(false);
             try {
+                long lockStart=System.nanoTime();
+                var lockOutcome=CasTelemetry.Outcome.FAILURE;
                 try (var lock = c.prepareStatement("SELECT pg_advisory_xact_lock(?)")) {
                     lock.setLong(1, MUTATION_LOCK);
                     lock.execute();
-                }
+                    lockOutcome=CasTelemetry.Outcome.SUCCESS;
+                } finally { CasTelemetry.report(telemetry,CasTelemetry.Stage.DB_LOCK_WAIT,lockOutcome,lockStart); }
                 T result = work.run(c);
                 c.commit();
+                outcome=CasTelemetry.Outcome.SUCCESS;
                 return result;
             } catch (SQLException | IOException | RuntimeException | Error failure) {
                 try { c.rollback(); } catch (SQLException e) { failure.addSuppressed(e); }
@@ -73,7 +89,7 @@ public final class PostgresSharedContentRepository implements SharedContentRepos
             }
         } catch (SQLException e) {
             throw new StorageException("CAS mutation failed; outcome may be unknown", e);
-        }
+        } finally { CasTelemetry.report(telemetry,CasTelemetry.Stage.DB_MUTATE,outcome,start); }
     }
 
     private static PreparedStatement statement(Connection c, String sql, Object... args) throws SQLException {
@@ -218,13 +234,13 @@ public final class PostgresSharedContentRepository implements SharedContentRepos
     }
 
     @Override public Optional<SharedFileMetadata> find(TenantId tenant,UUID file) throws IOException {
-        return read(c -> query(c,VISIBLE+" WHERE o.tenant_id=? AND o.file_id=?",
+        return read(c -> query(c,VISIBLE+" WHERE o.state=\'PUBLISHED\' AND o.tenant_id=? AND o.file_id=?",
                 PostgresSharedContentRepository::metadata,tenant.value(),file).stream().findFirst());
     }
 
     @Override public List<SharedFileMetadata> list(TenantId tenant,int limit,int offset) throws IOException {
         if (limit < 0 || offset < 0) throw new IllegalArgumentException("Invalid pagination");
-        return read(c -> query(c,VISIBLE+" WHERE o.tenant_id=? ORDER BY o.created_at DESC,o.file_id LIMIT ? OFFSET ?",
+        return read(c -> query(c,VISIBLE+" WHERE o.state=\'PUBLISHED\' AND o.tenant_id=? ORDER BY o.created_at DESC,o.file_id LIMIT ? OFFSET ?",
                 PostgresSharedContentRepository::metadata,tenant.value(),limit,offset));
     }
 
@@ -248,6 +264,17 @@ public final class PostgresSharedContentRepository implements SharedContentRepos
     @Override public List<CandidateUpload> pendingUploads(TenantId tenant) throws IOException {
         return read(c -> query(c,"SELECT * FROM riddler_cas_operation WHERE tenant_id=? AND state='PENDING' ORDER BY operation_id",
                 PostgresSharedContentRepository::upload,tenant.value()));
+    }
+
+    @Override public List<CandidateUpload> pendingPage(TenantId tenant,UUID after,int limit) throws IOException {
+        if(limit<1) throw new IllegalArgumentException("Invalid pending page size");
+        return read(c -> {
+            String prefix="SELECT * FROM riddler_cas_operation WHERE tenant_id=? AND state='PENDING'";
+            String suffix=" ORDER BY operation_id LIMIT ?";
+            return after==null
+                    ? query(c,prefix+suffix,PostgresSharedContentRepository::upload,tenant.value(),limit)
+                    : query(c,prefix+" AND operation_id>?"+suffix,PostgresSharedContentRepository::upload,tenant.value(),after,limit);
+        });
     }
 
     @Override public List<BlobCleanup> pendingCleanups(TenantId tenant) throws IOException {

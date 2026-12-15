@@ -3,9 +3,9 @@
 Riddler is a standalone REST file server and embeddable Java storage engine.
 It uses Java 21, Maven, Javalin, JDBC, HikariCP and Flyway. No Spring or DI container.
 
-**Development status:** phases 1–3 are merged into master. This branch introduces
-experimental content-addressable storage (CAS), with tenant-scoped deduplication
-and periodic garbage collection. CAS runtime integration is under verification.
+**Development status:** phases 1–4 are merged into master. Experimental
+content-addressable storage (CAS), tenant-scoped deduplication and periodic garbage
+collection are CI-verified. Phase 5 adds bounded parallel CAS uploads, paged recovery and optional local metrics; final merge is pending.
 Do not expose any profile to untrusted clients: authentication and authorization
 are not implemented.
 
@@ -205,7 +205,7 @@ curl -i -X DELETE "$BASE/api/v1/files/$ID"
 ```
 
 Upload returns 201 Created, a Location header and FileRecord containing UUID,
-size and SHA-256. Oversized files return 413. Downloads are attachments.
+size and SHA-256. Oversized files return 413. CAS admission rejection returns 503. Downloads are attachments.
 See [API reference](docs/api.md).
 
 ## CAS upload and reference lifecycle
@@ -264,6 +264,9 @@ operations only after exclusive ownership and namespace verification.
 | CAS_TENANT_ID | required for CAS | Stable trusted tenant UUID |
 | CAS_GC_INTERVAL_MS | 5000 | Fixed delay between GC runs |
 | CAS_GC_BATCH_SIZE | 100 | Maximum cleanup entries inspected per run (1–10000) |
+| CAS_MAX_CONCURRENT_UPLOADS | 32 | Maximum admitted concurrent uploads |
+| CAS_UPLOAD_BYTE_BUDGET | 32 × MAX_UPLOAD_BYTES (saturated at Long.MAX_VALUE) | Worst-case admitted candidate capacity, not disk quota |
+| CAS_METRICS_PORT | 0 | Optional IPv4 loopback Prometheus listener, disabled by default |
 
 Development credentials are not production secrets. Embedded callers retain
 ownership of upload streams and must close download streams.
@@ -291,7 +294,7 @@ for the full suite. See the [CI workflow](.github/workflows/maven.yml).
   markers into another live root or run legacy writers on a dedicated namespace.
 - Composed/CAS use cooperative single-host ownership, not distributed fencing.
   Power-loss qualification and real network-partition testing remain outstanding.
-- CAS serializes coordinator operations, uses a global catalog mutation lock,
+- CAS streams candidates and compares content concurrently; metadata operations and publication remain serialized, with a global catalog mutation lock,
   and uses bounded keyset pages for periodic cleanup (startup recovery remains unbounded).
 - CAS tenant scoping is not authentication/authorization. No TLS configuration,
   rate limiting, malware scanning or production SLA is provided by this project.

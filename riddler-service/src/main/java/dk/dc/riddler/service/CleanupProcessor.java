@@ -23,13 +23,20 @@ final class CleanupProcessor {
     /** Retired generations are never reattached. Cleanup can be repeated after failure. */
     void retry() throws IOException {
         ownership.check();
-        for (var cleanup : repository.pendingCleanups(tenant)) {
+        BlobId cursor=null;
+        while(true) {
+            ownership.check();
+            var page=repository.cleanupPage(tenant,cursor,256);
+            if(page.isEmpty()) return;
+            for(var cleanup:page) {
+            cursor=cleanup.blobId();
             if (!tenant.equals(cleanup.tenant())) throw new StorageException("Unexpected cleanup tenant");
             if (readers.containsKey(cleanup.blobId())) continue;
             ownership.check();
             blobs.delete(cleanup.blobId());
             ownership.check();
             repository.completeCleanup(cleanup);
+            }
         }
     }
 

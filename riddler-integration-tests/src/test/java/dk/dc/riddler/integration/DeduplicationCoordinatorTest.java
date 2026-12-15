@@ -54,6 +54,106 @@ class DeduplicationCoordinatorTest {
         }
     }
 
+    @Test void blockedUploadDoesNotBlockMetadataOrAnotherUpload() throws Exception {
+        try(var c=open(); var executor=java.util.concurrent.Executors.newFixedThreadPool(2)) {
+            var entered=new java.util.concurrent.CountDownLatch(1);
+            var release=new java.util.concurrent.CountDownLatch(1);
+            var slow=new java.io.InputStream() {
+                boolean done;
+                @Override public int read() throws java.io.IOException {
+                    if(done) return -1;
+                    entered.countDown();
+                    try {
+                        if(!release.await(10,java.util.concurrent.TimeUnit.SECONDS))
+                            throw new java.io.IOException("Test release timed out");
+                    } catch(InterruptedException e) {
+                        Thread.currentThread().interrupt(); throw new java.io.IOException(e);
+                    }
+                    done=true; return 42;
+                }
+            };
+            var pending=executor.submit(()->c.save("slow","text/plain",slow));
+            try {
+                assertTrue(entered.await(5,java.util.concurrent.TimeUnit.SECONDS));
+                var fast=executor.submit(()-> {
+                    var f=save(c,(byte)7);
+                    assertTrue(c.find(f.id()).isPresent());
+                    c.retryCleanup();
+                    return f;
+                });
+                assertNotNull(fast.get(5,java.util.concurrent.TimeUnit.SECONDS));
+                assertThrows(java.io.IOException.class,c::close);
+                assertThrows(java.io.IOException.class,()->save(c,(byte)8));
+            } finally { release.countDown(); }
+            assertNotNull(pending.get(10,java.util.concurrent.TimeUnit.SECONDS));
+        }
+    }
+
+    @Test void comparisonPinProtectsRetiredGenerationAndRetriesAttachment() throws Exception {
+        var entered=new java.util.concurrent.CountDownLatch(1);
+        var release=new java.util.concurrent.CountDownLatch(1);
+        var armed=new java.util.concurrent.atomic.AtomicBoolean(false);
+        var oldId=new java.util.concurrent.atomic.AtomicReference<BlobId>();
+        var delegate=new FilesystemBlobStore(root,16);
+        BlobStore gated=new BlobStore() {
+            public BlobDescriptor put(BlobId id,java.io.InputStream in) throws java.io.IOException {
+                return delegate.put(id,in);
+            }
+            public java.util.Optional<BlobDescriptor> find(BlobId id) throws java.io.IOException {
+                return delegate.find(id);
+            }
+            public boolean delete(BlobId id) throws java.io.IOException { return delegate.delete(id); }
+            public java.io.InputStream open(BlobId id) throws java.io.IOException {
+                var in=delegate.open(id);
+                if(!id.equals(oldId.get()) || !armed.compareAndSet(true,false)) return in;
+                return new java.io.FilterInputStream(in) {
+                    boolean waited;
+                    private void gate() throws java.io.IOException {
+                        if(waited) return;
+                        waited=true; entered.countDown();
+                        try {
+                            if(!release.await(10,java.util.concurrent.TimeUnit.SECONDS))
+                                throw new java.io.IOException("Comparison release timed out");
+                        } catch(InterruptedException e) {
+                            Thread.currentThread().interrupt(); throw new java.io.IOException(e);
+                        }
+                    }
+                    @Override public int read() throws java.io.IOException { gate(); return super.read(); }
+                    @Override public int read(byte[] b,int off,int len) throws java.io.IOException {
+                        gate(); return super.read(b,off,len);
+                    }
+                };
+            }
+            public void close() throws java.io.IOException { delegate.close(); }
+        };
+        try(var owner=FilesystemStorageOwnership.acquire(root); var repo=repository();
+            var c=DeduplicationCoordinator.recoverAndOpen(tenant,repo,gated,owner,16);
+            var executor=java.util.concurrent.Executors.newFixedThreadPool(2)) {
+            var original=save(c,(byte)9);
+            oldId.set(repo.find(tenant,original.id()).orElseThrow().reference().blob().id());
+            armed.set(true);
+            var duplicate=executor.submit(()->save(c,(byte)9));
+            FileRecord replacement;
+            try {
+                assertTrue(entered.await(5,java.util.concurrent.TimeUnit.SECONDS));
+                replacement=executor.submit(()-> {
+                    assertTrue(c.delete(original.id()));
+                    c.retryCleanup();
+                    assertTrue(Files.exists(root.resolve(oldId.get().value()+".blob")));
+                    return save(c,(byte)9);
+                }).get(5,java.util.concurrent.TimeUnit.SECONDS);
+            } finally { release.countDown(); }
+            var attached=duplicate.get(10,java.util.concurrent.TimeUnit.SECONDS);
+            var current=repo.find(tenant,replacement.id()).orElseThrow().reference();
+            assertNotEquals(oldId.get(),current.blob().id());
+            assertEquals(current,repo.find(tenant,attached.id()).orElseThrow().reference());
+            c.retryCleanup();
+            assertFalse(Files.exists(root.resolve(oldId.get().value()+".blob")));
+            assertEquals(1,physicalCount());
+            assertEquals(2,c.list(10,0).size());
+        }
+    }
+
     @Test void identicalContentSharesPhysicalGenerationAndReadersProtectIt() throws Exception {
         try (var c = open()) {
             var a = save(c,(byte)1,(byte)2);

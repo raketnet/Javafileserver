@@ -53,6 +53,9 @@ public interface SharedContentRepository extends AutoCloseable {
 
     List<CandidateUpload> pendingUploads(TenantId tenant) throws IOException;
 
+    /** Ordered keyset page of pending operations; null cursor starts at beginning. */
+    List<CandidateUpload> pendingPage(TenantId tenant, UUID after, int limit) throws IOException;
+
     List<BlobCleanup> pendingCleanups(TenantId tenant) throws IOException;
 
     /** Ordered keyset page; after is exclusive, null starts at the beginning. */
