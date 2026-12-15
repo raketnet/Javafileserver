@@ -55,6 +55,11 @@ public final class CasS3StorageProvider implements StorageProvider {
         return CasRuntime.open(configuration,s.cas().interval(),s.cas().batch(),telemetry->open(s,telemetry));
     }
 
+    /** Exclusive offline copy; normal startup resumes recurring reconciliation. */
+    static DeduplicationCoordinator openOffline(StorageConfiguration configuration) throws IOException {
+        return open(Settings.read(configuration),CasTelemetry.NONE).coordinator();
+    }
+
     private static CasRuntime.Opened open(Settings s,CasTelemetry telemetry) throws IOException {
         var c=s.cas();
         var owner=FilesystemStorageOwnership.acquire(c.root());
