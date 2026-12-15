@@ -11,7 +11,7 @@ import java.security.*;
 import java.util.*;
 import java.util.concurrent.Semaphore;
 
-/** Standalone immutable remote blob adapter; not yet activated for CAS recovery. */
+/** Immutable remote blob adapter for a dedicated S3 namespace. */
 public final class S3BlobStore implements BlobStore {
     private final S3Client client;
     private final String bucket, prefix;
