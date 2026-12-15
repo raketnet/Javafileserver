@@ -28,3 +28,18 @@ the coordinator retains the doubles' state to model persisted operations, not an
 actual process crash. These tests complement the PostgreSQL and filesystem adapter
 tests; real cross-adapter restart, thread races and ownership enforcement remain
 required before runtime activation.
+
+## Exclusive ownership
+
+StorageOwnership is a core lifecycle port. FilesystemStorageOwnership uses a stable
+local lock file and an exclusive OS file lock. The coordinator overload accepts an
+already acquired ownership token and retains it until successful adapter shutdown;
+active reader leases prevent close. Startup failures leave ownership and adapters
+with the caller. The legacy overload remains for externally managed ownership and
+test doubles. The lock is cooperative, not protection against external modification.
+Never delete the lock file. A single dedicated root must be used by every coordinator
+for that metadata namespace. A local root lock alone cannot prevent two different
+hosts or two different roots from using the same PostgreSQL metadata namespace;
+that deployment binding must be enforced before runtime activation. On adapter close
+failure the lock is intentionally retained until process termination. No distributed
+fencing or automatic failover is provided.

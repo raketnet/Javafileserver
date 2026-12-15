@@ -25,6 +25,7 @@ public final class StorageCoordinator implements FileStorage {
     private final UploadPolicy policy;
     private final Map<UUID, Integer> readers = new HashMap<>();
     private boolean closed;
+    private StorageOwnership ownership;
 
     private StorageCoordinator(TransactionalMetadataRepository metadata, BlobStore blobs, long maxBytes) {
         this.metadata = Objects.requireNonNull(metadata);
@@ -45,8 +46,19 @@ public final class StorageCoordinator implements FileStorage {
         return coordinator;
     }
 
+    /** On success transfers ownership and both adapters to the coordinator. On failure caller owns them. */
+    public static StorageCoordinator recoverAndOpen(TransactionalMetadataRepository metadata,
+                                                     BlobStore blobs, long maxBytes,
+                                                     StorageOwnership ownership) throws IOException {
+        Objects.requireNonNull(ownership, "ownership").ensureHeld();
+        var coordinator = recoverAndOpen(metadata, blobs, maxBytes);
+        coordinator.ownership = ownership;
+        return coordinator;
+    }
+
     private void ensureOpen() throws IOException {
         if (closed) throw new IOException("Storage coordinator closed");
+        if (ownership != null) ownership.ensureHeld();
     }
 
     @Override
@@ -114,6 +126,7 @@ public final class StorageCoordinator implements FileStorage {
             return;
         }
         readers.remove(id);
+        ensureOpen();
         var cleanup = metadata.pendingCleanup(id);
         if (cleanup.isPresent()) clean(cleanup.get());
     }
@@ -146,7 +159,8 @@ public final class StorageCoordinator implements FileStorage {
         if (!readers.isEmpty()) throw new IOException("Active download streams must close first");
         closed = true;
         try (metadata; blobs) {
-            // Close both even if one fails.
+            // Close both even if one fails. Retain ownership on adapter close failure.
         }
+        if (ownership != null) ownership.close();
     }
 }
