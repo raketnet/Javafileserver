@@ -34,6 +34,8 @@ erDiagram
     text name
     text content_type
     bytea data
+    bigint size_bytes
+    varchar checksum
     timestamptz created_at
   }
 ```
@@ -43,5 +45,6 @@ erDiagram
 - JDBC keeps persistence transparent and removes ORM complexity.
 - Filesystem storage uses bounded-memory copy and a temporary file before publication.
 - PostgreSQL `bytea` is convenient but not a true streaming large-file backend; downloads are buffered.
-- SHA-256 is computed for metadata; PostgreSQL calculates it from stored bytes.
+- SHA-256 and size are persisted on insert; Flyway V2 backfills existing rows. Metadata reads do not hash file data.
+- Both adapters enforce the shared core UploadPolicy; callers retain ownership of upload streams and must close download streams.
 - A production deployment should define identity, authorization and upload scanning policies.

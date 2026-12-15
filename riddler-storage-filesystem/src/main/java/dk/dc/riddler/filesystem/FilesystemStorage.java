@@ -7,7 +7,9 @@ import java.util.*;
 import java.util.stream.*;
 public final class FilesystemStorage implements FileStorage {
  private final Path root;
- public FilesystemStorage(Path root) throws IOException {this.root=root.toAbsolutePath().normalize(); Files.createDirectories(this.root);
+ private final UploadPolicy uploadPolicy;
+ public FilesystemStorage(Path root) throws IOException {this(root, UploadPolicy.DEFAULT_MAX_BYTES);}
+ public FilesystemStorage(Path root,long maxBytes) throws IOException {this.uploadPolicy=new UploadPolicy(maxBytes);this.root=root.toAbsolutePath().normalize(); Files.createDirectories(this.root);
   try(var entries=Files.list(this.root)) {
    for(var file:entries.filter(f->f.getFileName().toString().startsWith("upload-") && f.getFileName().toString().endsWith(".tmp")).toList()) {
     // Only remove abandoned staging files on startup; run a single writer per directory.
@@ -19,7 +21,7 @@ public final class FilesystemStorage implements FileStorage {
  public FileRecord save(String name,String contentType,InputStream input) throws IOException {
   name=StorageUtil.safeName(name); UUID id=UUID.randomUUID(); Path temp=Files.createTempFile(root,"upload-",".tmp");
   try {
-   Files.copy(input,temp,StandardCopyOption.REPLACE_EXISTING); long size=Files.size(temp);
+   Files.copy(uploadPolicy.limit(input),temp,StandardCopyOption.REPLACE_EXISTING); long size=Files.size(temp);
    String checksum; try(var in=Files.newInputStream(temp)){checksum=StorageUtil.sha256(in);}
    var record=new FileRecord(id,name,contentType==null?"application/octet-stream":contentType,size,checksum,Instant.now());
    var p=new Properties(); p.setProperty("name",record.name()); p.setProperty("type",record.contentType()); p.setProperty("size",Long.toString(size)); p.setProperty("checksum",checksum); p.setProperty("created",record.createdAt().toString());

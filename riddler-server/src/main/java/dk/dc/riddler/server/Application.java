@@ -16,7 +16,7 @@ public final class Application {
   if(maxBytes<=0||maxBytes>Long.MAX_VALUE-1048576)throw new IllegalArgumentException("Invalid MAX_UPLOAD_BYTES");
   int port=Integer.parseInt(env("PORT","7070"));
   if(port<1||port>65535)throw new IllegalArgumentException("Invalid PORT");
-  FileStorage storage=storageType.equalsIgnoreCase("postgres") ? new PostgresStorage(env("DB_URL","jdbc:postgresql://localhost:5432/riddler"),env("DB_USER","riddler"),env("DB_PASSWORD","riddler")) : new FilesystemStorage(Path.of(env("STORAGE_PATH","./data")));
+  FileStorage storage=storageType.equalsIgnoreCase("postgres") ? new PostgresStorage(env("DB_URL","jdbc:postgresql://localhost:5432/riddler"),env("DB_USER","riddler"),env("DB_PASSWORD","riddler"),maxBytes) : new FilesystemStorage(Path.of(env("STORAGE_PATH","./data")),maxBytes);
   var app=Javalin.create(c->c.http.maxRequestSize=maxBytes+1048576);
   app.get("/health",ctx->ctx.json(Map.of("status","UP")));
   app.get("/health/live",ctx->ctx.json(Map.of("status","UP")));
@@ -25,7 +25,7 @@ public final class Application {
   app.get("/swagger",ctx->ctx.html(""" 
   <!doctype html><html><head><title>Riddler API</title><link rel="stylesheet" href="https://unpkg.com/swagger-ui-dist@5/swagger-ui.css"></head><body><div id="swagger-ui"></div><script src="https://unpkg.com/swagger-ui-dist@5/swagger-ui-bundle.js"></script><script>SwaggerUIBundle({url:'/openapi.yaml',dom_id:'#swagger-ui'});</script></body></html>
   """));
-  app.post("/api/v1/files",ctx->{var upload=ctx.uploadedFile("file");if(upload==null){ctx.status(400).json(Map.of("error","Missing multipart file"));return;}try(var in=upload.content()){var record=storage.save(upload.filename(),upload.contentType(),new LimitedInputStream(in,maxBytes));ctx.status(201).header("Location","/api/v1/files/"+record.id()).json(record);}});
+  app.post("/api/v1/files",ctx->{var upload=ctx.uploadedFile("file");if(upload==null){ctx.status(400).json(Map.of("error","Missing multipart file"));return;}try(var in=upload.content()){var record=storage.save(upload.filename(),upload.contentType(),in);ctx.status(201).header("Location","/api/v1/files/"+record.id()).json(record);}});
   app.get("/api/v1/files",ctx->{int limit=Math.clamp(ctx.queryParamAsClass("limit",Integer.class).getOrDefault(50),1,100);int offset=Math.max(0,ctx.queryParamAsClass("offset",Integer.class).getOrDefault(0));ctx.json(storage.list(limit,offset));});
   app.get("/api/v1/files/{id}/metadata",ctx->{var id=UUID.fromString(ctx.pathParam("id"));var info=storage.find(id);if(info.isEmpty()){ctx.status(404);return;}ctx.json(info.get());});
   app.get("/api/v1/files/{id}",ctx->{var id=UUID.fromString(ctx.pathParam("id"));var info=storage.find(id);if(info.isEmpty()){ctx.status(404);return;}ctx.contentType("application/octet-stream");ctx.header("Content-Disposition","attachment; filename=\"download\"");ctx.header("X-Content-Type-Options","nosniff");ctx.result(storage.open(id));});
@@ -37,6 +37,4 @@ public final class Application {
   try {app.start(port);}
   catch(RuntimeException e){try{storage.close();}catch(Exception closeError){e.addSuppressed(closeError);}throw e;}
  }
- private static final class UploadTooLargeException extends IOException {}
- private static final class LimitedInputStream extends FilterInputStream {private final long max;private long count;LimitedInputStream(InputStream in,long max){super(in);this.max=max;}public int read()throws IOException{int b=super.read();if(b!=-1&&++count>max)throw new UploadTooLargeException();return b;}public int read(byte[] b,int off,int len)throws IOException{int n=in.read(b,off,(int)Math.min(len,Math.max(1,max-count+1)));if(n>0&& (count+=n)>max)throw new UploadTooLargeException();return n;}}
 }

@@ -7,7 +7,10 @@ import java.sql.*;
 import java.util.*;
 public final class PostgresStorage implements FileStorage {
  private final HikariDataSource ds;
- public PostgresStorage(String url,String user,String password) {
+ private final UploadPolicy uploadPolicy;
+ public PostgresStorage(String url,String user,String password) {this(url,user,password,UploadPolicy.DEFAULT_MAX_BYTES);}
+ public PostgresStorage(String url,String user,String password,long maxBytes) {
+  uploadPolicy=new UploadPolicy(maxBytes);
   var config=new HikariConfig();config.setJdbcUrl(url);config.setUsername(user);config.setPassword(password);config.setMaximumPoolSize(10);
   config.setConnectionTimeout(10000);
   config.setValidationTimeout(3000);
@@ -20,12 +23,12 @@ public final class PostgresStorage implements FileStorage {
   name=StorageUtil.safeName(name);if(type==null)type="application/octet-stream";
   // PostgreSQL bytea requires driver-side buffering. Stream to a bounded temporary file first.
   PathHolder holder=null;
-  try {holder=new PathHolder(input);var id=UUID.randomUUID();try(var c=ds.getConnection();var ps=c.prepareStatement("INSERT INTO files(id,name,content_type,data,size_bytes,checksum) SELECT ?,?,?,payload,octet_length(payload),encode(sha256(payload),'hex') FROM (SELECT ?::bytea AS payload) AS upload")){
+  try {holder=new PathHolder(uploadPolicy.limit(input));var id=UUID.randomUUID();try(var c=ds.getConnection();var ps=c.prepareStatement("INSERT INTO files(id,name,content_type,data,size_bytes,checksum) SELECT ?,?,?,payload,octet_length(payload),encode(sha256(payload),'hex') FROM (SELECT ?::bytea AS payload) AS upload")){
    ps.setObject(1,id);ps.setString(2,name);ps.setString(3,type);try(var in=holder.open()){ps.setBinaryStream(4,in,holder.size());ps.executeUpdate();}}
    return find(id).orElseThrow();
   }catch(SQLException e){throw new IOException(e);}finally{if(holder!=null)holder.close();}
  }
- private static final class PathHolder implements AutoCloseable {private final java.nio.file.Path path;PathHolder(InputStream in)throws IOException{path=java.nio.file.Files.createTempFile("riddler-pg-",".tmp");try{java.nio.file.Files.copy(in,path,java.nio.file.StandardCopyOption.REPLACE_EXISTING);}catch(IOException e){close();throw e;}}long size()throws IOException{return java.nio.file.Files.size(path);}InputStream open()throws IOException{return java.nio.file.Files.newInputStream(path);}public void close()throws IOException{java.nio.file.Files.deleteIfExists(path);}}
+ private static final class PathHolder implements AutoCloseable {private final java.nio.file.Path path;PathHolder(InputStream in)throws IOException{path=java.nio.file.Files.createTempFile("riddler-pg-",".tmp");try{java.nio.file.Files.copy(in,path,java.nio.file.StandardCopyOption.REPLACE_EXISTING);}catch(IOException e){try{close();}catch(IOException cleanup){e.addSuppressed(cleanup);}throw e;}}long size()throws IOException{return java.nio.file.Files.size(path);}InputStream open()throws IOException{return java.nio.file.Files.newInputStream(path);}public void close()throws IOException{java.nio.file.Files.deleteIfExists(path);}}
  private FileRecord row(ResultSet rs)throws SQLException{return new FileRecord((UUID)rs.getObject("id"),rs.getString("name"),rs.getString("content_type"),rs.getLong("size"),rs.getString("checksum"),rs.getTimestamp("created_at").toInstant());}
  private static final String FIELDS="id,name,content_type,size_bytes AS size,checksum,created_at";
  public Optional<FileRecord> find(UUID id)throws IOException {try(var c=ds.getConnection();var ps=c.prepareStatement("SELECT "+FIELDS+" FROM files WHERE id=?")){ps.setObject(1,id);try(var rs=ps.executeQuery()){return rs.next()?Optional.of(row(rs)):Optional.empty();}}catch(SQLException e){throw new IOException(e);}}
