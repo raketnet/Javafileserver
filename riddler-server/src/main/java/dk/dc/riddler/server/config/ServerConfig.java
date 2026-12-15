@@ -21,6 +21,7 @@ public record ServerConfig(int port, long maxUploadBytes, String storageType,
         long max = Long.parseLong(value(env, "MAX_UPLOAD_BYTES",
                 Long.toString(UploadPolicy.DEFAULT_MAX_BYTES)));
         var values = new HashMap<String, String>();
+        values.put("CAS_METRICS_PORT",value(env,"CAS_METRICS_PORT","0"));
         values.put("CAS_MAX_CONCURRENT_UPLOADS",value(env,"CAS_MAX_CONCURRENT_UPLOADS","32"));
         values.put("CAS_UPLOAD_BYTE_BUDGET",value(env,"CAS_UPLOAD_BYTE_BUDGET",
                 Long.toString(max > Long.MAX_VALUE/32 ? Long.MAX_VALUE : max*32)));

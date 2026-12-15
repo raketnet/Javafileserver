@@ -4,6 +4,9 @@ import dk.dc.riddler.core.*;
 import dk.dc.riddler.core.cas.TenantId;
 import dk.dc.riddler.core.cas.CasTelemetry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.prometheusmetrics.PrometheusMeterRegistry;
+import io.micrometer.prometheusmetrics.PrometheusConfig;
 import dk.dc.riddler.filesystem.*;
 import dk.dc.riddler.postgres.*;
 import dk.dc.riddler.service.*;
@@ -51,19 +54,25 @@ public final class CasStorageProvider implements StorageProvider {
 
     @Override public FileStorage open(StorageConfiguration configuration) throws IOException {
         var s = Settings.read(configuration);
-        var registry=new SimpleMeterRegistry();
+        int metricsPort=Integer.parseInt(configuration.getOrDefault("CAS_METRICS_PORT","0"));
+        if(metricsPort<0 || metricsPort>65535) throw new IllegalArgumentException("Invalid CAS metrics port");
+        MeterRegistry registry=metricsPort==0?new SimpleMeterRegistry():new PrometheusMeterRegistry(PrometheusConfig.DEFAULT);
         DeduplicationCoordinator coordinator;
         try { coordinator=openOffline(configuration,CasMetrics.telemetry(registry)); }
         catch (IOException | RuntimeException | Error failure) { close(registry::close,failure); throw failure; }
         GarbageCollector collector = null;
         CasMetrics metrics = null;
+        MetricsEndpoint endpoint=null;
         try {
             metrics = new CasMetrics(coordinator,registry);
             var instrumentation = metrics;
             collector = new GarbageCollector(n -> instrumentation.cleanup(n),s.interval(),s.batch());
+            if(registry instanceof PrometheusMeterRegistry prometheus)
+                endpoint=MetricsEndpoint.start(metricsPort,prometheus::scrape);
             collector.start();
-            return new ManagedStorage(coordinator,collector,metrics);
-        } catch (RuntimeException | Error failure) {
+            return new ManagedStorage(coordinator,collector,metrics,endpoint);
+        } catch (IOException | RuntimeException | Error failure) {
+            close(endpoint,failure);
             if (collector != null) {
                 try { collector.close(); } catch (Exception e) { failure.addSuppressed(e); throw failure; }
             }
@@ -100,14 +109,14 @@ public final class CasStorageProvider implements StorageProvider {
         if (resource != null) try { resource.close(); } catch (Exception e) { failure.addSuppressed(e); }
     }
 
-    private record ManagedStorage(DeduplicationCoordinator coordinator, GarbageCollector collector, CasMetrics metrics)
+    private record ManagedStorage(DeduplicationCoordinator coordinator, GarbageCollector collector, CasMetrics metrics, MetricsEndpoint endpoint)
             implements FileStorage {
         @Override public FileRecord save(String n,String t,InputStream in) throws IOException { return metrics.upload(n,t,in); }
         @Override public Optional<FileRecord> find(UUID id) throws IOException { return coordinator.find(id); }
         @Override public List<FileRecord> list(int limit,int offset) throws IOException { return coordinator.list(limit,offset); }
         @Override public InputStream open(UUID id) throws IOException { return metrics.download(id); }
         @Override public boolean delete(UUID id) throws IOException { return coordinator.delete(id); }
-        @Override public void close() throws IOException { collector.close(); coordinator.drainAndClose(Duration.ofSeconds(30)); metrics.close(); }
+        @Override public void close() throws IOException { if(endpoint!=null) endpoint.close(); collector.close(); coordinator.drainAndClose(Duration.ofSeconds(30)); metrics.close(); }
     }
 
     public static void main(String[] args) throws IOException {

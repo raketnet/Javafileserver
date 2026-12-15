@@ -39,3 +39,15 @@ consumer pacing. EOF, close without observed EOF, and failure are distinct;
 close without EOF does not necessarily mean a truncated HTTP response. Skipped
 bytes are not delivered bytes. A failed close retains the underlying lease and
 can be retried. No network delivery guarantee is implied. Export is deferred.
+
+## Optional Prometheus export
+
+Set CAS_METRICS_PORT=9091 to enable an independent listener at
+http://127.0.0.1:9091/metrics. Default 0 disables export and retains the simple
+registry. The listener binds IPv4 loopback only, serves GET /metrics, and
+stops before storage drain and registry shutdown. Port bind failure prevents
+startup. No remote bind setting, authentication or TLS is provided; local
+processes can read aggregate operational data. Do not proxy it publicly.
+The JDK HTTP server provides a minimal local diagnostic endpoint, not a
+production monitoring gateway. Percentiles are local estimates; aggregated
+histogram configuration remains future work.
