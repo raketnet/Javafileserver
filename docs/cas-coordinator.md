@@ -39,3 +39,12 @@ Both valid transaction orderings are accepted, with the same final invariants.
 These are bounded regression scenarios, not throughput benchmarks or proof of
 all possible schedules. Repository-only attachment tests assume byte verification
 has already happened; physical ownership remains a coordinator requirement.
+
+## Reference-aware deletion coverage
+
+Additional integration scenarios verify multiple streams opened through different
+logical references, idempotent stream close and logical deletion, tenant-scoped
+physical generations and inaccessible foreign files, and durable cleanup after
+an injected physical delete failure. The tenant test deliberately switches
+exclusive owners sequentially; this does not authorize tenant switching in a
+production namespace. The future provider must enforce persistent tenant binding.

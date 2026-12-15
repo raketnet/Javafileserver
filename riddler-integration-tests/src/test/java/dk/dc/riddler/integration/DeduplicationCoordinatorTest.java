@@ -136,6 +136,94 @@ class DeduplicationCoordinatorTest {
         }
     }
 
+    @Test void sharedGenerationWaitsForReadersOfEveryLogicalFile() throws Exception {
+        try (var c = open()) {
+            var a = save(c,(byte)3);
+            var b = save(c,(byte)3);
+            c.retryCleanup();
+            try (var first = c.open(a.id()); var second = c.open(b.id())) {
+                assertTrue(c.delete(a.id()));
+                assertFalse(c.delete(a.id()));
+                assertThrows(StoredFileNotFoundException.class, () -> c.open(a.id()));
+                assertTrue(c.find(b.id()).isPresent());
+                c.retryCleanup();
+                assertEquals(1,physicalCount());
+                assertTrue(c.delete(b.id()));
+                assertTrue(c.list(10,0).isEmpty());
+                first.close();
+                first.close();
+                c.retryCleanup();
+                assertEquals(1,physicalCount());
+                assertArrayEquals(new byte[]{3},second.readAllBytes());
+                assertThrows(java.io.IOException.class,c::close);
+            }
+            c.retryCleanup();
+            assertEquals(0,physicalCount());
+        }
+    }
+
+    @Test void tenantScopePreventsPhysicalReuseAndForeignDeletion() throws Exception {
+        var other = new TenantId(UUID.randomUUID());
+        UUID first;
+        try (var c = open()) {
+            first = save(c,(byte)4).id();
+        }
+        // Sequential exclusive owners are used here only to test tenant isolation.
+        // Production must bind a configured tenant to its namespace.
+        try (var owner = FilesystemStorageOwnership.acquire(root);
+             var repo = repository();
+             var blobs = new FilesystemBlobStore(root,16);
+             var c = DeduplicationCoordinator.recoverAndOpen(other,repo,blobs,owner,16)) {
+            var own = save(c,(byte)4);
+            assertTrue(c.find(first).isEmpty());
+            assertFalse(c.delete(first));
+            assertThrows(StoredFileNotFoundException.class,() -> c.open(first));
+            assertEquals(2,physicalCount());
+            assertTrue(c.delete(own.id()));
+            c.retryCleanup();
+            assertEquals(1,physicalCount());
+        }
+        try (var c = open(); var input = c.open(first)) {
+            assertArrayEquals(new byte[]{4},input.readAllBytes());
+        }
+    }
+
+    @Test void physicalDeleteFailureRetainsCleanupForRetry() throws Exception {
+        var fail = new java.util.concurrent.atomic.AtomicBoolean(true);
+        var delegate = new FilesystemBlobStore(root,16);
+        BlobStore faulty = new BlobStore() {
+            @Override public BlobDescriptor put(BlobId id, java.io.InputStream in) throws java.io.IOException {
+                return delegate.put(id,in);
+            }
+            @Override public java.util.Optional<BlobDescriptor> find(BlobId id) throws java.io.IOException {
+                return delegate.find(id);
+            }
+            @Override public java.io.InputStream open(BlobId id) throws java.io.IOException {
+                return delegate.open(id);
+            }
+            @Override public boolean delete(BlobId id) throws java.io.IOException {
+                if (fail.get()) throw new java.io.IOException("Injected physical delete failure");
+                return delegate.delete(id);
+            }
+            @Override public void close() throws java.io.IOException { delegate.close(); }
+        };
+        try (var owner = FilesystemStorageOwnership.acquire(root);
+             var repo = repository();
+             var c = DeduplicationCoordinator.recoverAndOpen(tenant,repo,faulty,owner,16)) {
+            var file = save(c,(byte)5);
+            assertTrue(c.delete(file.id()));
+            assertThrows(java.io.IOException.class,c::retryCleanup);
+            assertEquals(1,physicalCount());
+            assertEquals(1,repo.pendingCleanups(tenant).size());
+            assertTrue(c.find(file.id()).isEmpty());
+            fail.set(false);
+            c.retryCleanup();
+            c.retryCleanup();
+            assertEquals(0,physicalCount());
+            assertTrue(repo.pendingCleanups(tenant).isEmpty());
+        }
+    }
+
     @Test void emptyContentAndRestartCleanup() throws Exception {
         UUID id;
         try (var c = open()) {
