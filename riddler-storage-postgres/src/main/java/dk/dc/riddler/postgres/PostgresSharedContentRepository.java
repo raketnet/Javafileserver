@@ -218,13 +218,13 @@ public final class PostgresSharedContentRepository implements SharedContentRepos
     }
 
     @Override public Optional<SharedFileMetadata> find(TenantId tenant,UUID file) throws IOException {
-        return read(c -> query(c,VISIBLE+" WHERE o.tenant_id=? AND o.file_id=?",
+        return read(c -> query(c,VISIBLE+" WHERE o.state=\'PUBLISHED\' AND o.tenant_id=? AND o.file_id=?",
                 PostgresSharedContentRepository::metadata,tenant.value(),file).stream().findFirst());
     }
 
     @Override public List<SharedFileMetadata> list(TenantId tenant,int limit,int offset) throws IOException {
         if (limit < 0 || offset < 0) throw new IllegalArgumentException("Invalid pagination");
-        return read(c -> query(c,VISIBLE+" WHERE o.tenant_id=? ORDER BY o.created_at DESC,o.file_id LIMIT ? OFFSET ?",
+        return read(c -> query(c,VISIBLE+" WHERE o.state=\'PUBLISHED\' AND o.tenant_id=? ORDER BY o.created_at DESC,o.file_id LIMIT ? OFFSET ?",
                 PostgresSharedContentRepository::metadata,tenant.value(),limit,offset));
     }
 
