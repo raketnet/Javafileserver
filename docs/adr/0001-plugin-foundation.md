@@ -13,5 +13,4 @@ is a separate migration with explicit consistency and recovery semantics.
 The executable assembly must merge META-INF/services entries when shading plugins.
 
 Tests: JUnit registry tests, shared storage contracts, Testcontainers for external
-services, real HTTP integration tests, ArchUnit for dependency rules. Testcontainers
-will replace the CI-only PostgreSQL service after the migration test is portable.
+services, real HTTP integration tests, ArchUnit for dependency rules. Testcontainers replaces the CI-only PostgreSQL service and runs the migration test in a disposable database.

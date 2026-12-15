@@ -4,7 +4,9 @@ import dk.dc.riddler.core.StoredFileNotFoundException;
 import dk.dc.riddler.core.UploadTooLargeException;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.io.ByteArrayInputStream;
 import java.sql.DriverManager;
@@ -12,13 +14,15 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-@EnabledIfEnvironmentVariable(named = "RIDDLER_TEST_DB_URL", matches = ".+")
+@Testcontainers
 class PostgresStorageTest {
+    @Container
+    static final PostgreSQLContainer<?> DATABASE = new PostgreSQLContainer<>("postgres:17");
     @Test
     void migratesLegacyDataAndEnforcesStorageContract() throws Exception {
-        String url = System.getenv("RIDDLER_TEST_DB_URL");
-        String user = System.getenv("RIDDLER_TEST_DB_USER");
-        String password = System.getenv("RIDDLER_TEST_DB_PASSWORD");
+        String url = DATABASE.getJdbcUrl();
+        String user = DATABASE.getUsername();
+        String password = DATABASE.getPassword();
         UUID legacy = UUID.randomUUID();
         byte[] content = {1, 2, 3};
         String checksum = "039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81";

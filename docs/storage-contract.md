@@ -6,6 +6,7 @@
 - Opening a missing file throws StoredFileNotFoundException, mapped to HTTP 404.
 - StorageException represents storage failures; other I/O exceptions may still propagate.
 - PostgreSQL persists size and checksum; V2 backfills existing V1 records.
-- CI starts PostgreSQL 17 and exercises migration, upload, download, metadata and deletion.
-- Local database integration tests are opt-in through RIDDLER_TEST_DB_URL, RIDDLER_TEST_DB_USER and RIDDLER_TEST_DB_PASSWORD. Use a fresh disposable database: the test deliberately migrates from V1 to V2.
+- Testcontainers starts disposable PostgreSQL 17 instances for both migration and shared storage contract tests. A supported Docker-compatible runtime is required locally and in CI.
+- Every adapter extends StorageContract from riddler-test-support. The suite checks roundtrip, metadata, checksum, upload limits, pagination, missing files and stream ownership.
+- Run all tests with `mvn clean verify`. PostgreSQL tests are not silently skipped when Docker is unavailable.
 - Filesystem crash consistency and concurrent operation guarantees remain open for phase 3.
