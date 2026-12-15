@@ -11,7 +11,7 @@ import java.sql.*;
 import java.util.*;
 
 /** Transactional CAS catalog. All writers take the same short-lived transaction lock. */
-public final class PostgresSharedContentRepository implements SharedContentRepository {
+public final class PostgresSharedContentRepository implements SharedContentRepository, CleanedGenerationCatalog {
     private static final long MUTATION_LOCK = 0x524944444C455234L;
     private static final String RECEIPT = """
             SELECT o.*, b.blob_id,b.size_bytes,b.checksum
@@ -289,6 +289,17 @@ public final class PostgresSharedContentRepository implements SharedContentRepos
             String suffix = " ORDER BY blob_id LIMIT ?";
             Mapper<BlobCleanup> mapper = r -> new BlobCleanup(tenant,new BlobId(uuid(r,"blob_id")));
             return after == null ? query(c,prefix+suffix,mapper,tenant.value(),limit)
+                    : query(c,prefix+" AND blob_id>?"+suffix,mapper,tenant.value(),after.value(),limit);
+        });
+    }
+
+    @Override public List<BlobCleanup> cleanedPage(TenantId tenant,BlobId after,int limit) throws IOException {
+        if(limit<1 || limit>10000) throw new IllegalArgumentException("Invalid reconciliation page size");
+        return read(c -> {
+            String prefix="SELECT blob_id FROM riddler_cas_blob WHERE tenant_id=? AND state='CLEANED'";
+            String suffix=" ORDER BY blob_id LIMIT ?";
+            Mapper<BlobCleanup> mapper=r -> new BlobCleanup(tenant,new BlobId(uuid(r,"blob_id")));
+            return after==null ? query(c,prefix+suffix,mapper,tenant.value(),limit)
                     : query(c,prefix+" AND blob_id>?"+suffix,mapper,tenant.value(),after.value(),limit);
         });
     }
