@@ -404,3 +404,12 @@ as well, deliberately favoring conservative admission over compatibility.
 Tests cover ordinary DOCX and external root/part relationships. This is not
 exhaustive internal-target integrity validation or an OS network sandbox.
 CI pending.
+
+Parser CI #205 passed relationship policy. ZipDirectoryGuard checks ordinary
+single-disk ZIP directory bounds, counts, unique local offsets, matching raw
+names, flags and compression methods, and local CRC/size fields when no data
+descriptor is used. ZIP64 and encrypted entries are rejected. The streaming
+expansion guard checks the directory count. Tests cover mismatches and missing
+directories. This is partial structural validation: descriptor consistency,
+complete entry-range equivalence and parser differentials require further
+qualification. CI pending.

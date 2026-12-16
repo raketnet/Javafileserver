@@ -18,6 +18,7 @@ final class ZipExpansionGuard {
     }
 
     static void validate(byte[] content,int maxEntries,long maxEntry,long maxTotal)throws IOException{
+        int expected=ZipDirectoryGuard.validate(content,maxEntries);
         long total=0;
         int count=0;
         var names=new HashSet<String>();
@@ -37,7 +38,7 @@ final class ZipExpansionGuard {
                 }
                 zip.closeEntry();
             }
-            if(count==0)throw new IOException("Empty ZIP package");
+            if(count!=expected)throw new IOException("Empty ZIP package");
         }catch(IOException|RuntimeException failure){
             throw new IOException("ZIP validation failed");
         }
