@@ -2,27 +2,22 @@ package dk.dc.riddler.parser.runtime;
 
 import dk.dc.riddler.parser.protocol.ParserResponse;
 import org.apache.poi.openxml4j.opc.OPCPackage;
-import org.apache.poi.openxml4j.exceptions.InvalidFormatException;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.CellType;
 import java.io.*;
 
 /** Bounded spreadsheet extraction. Formula cells use stored cached values only. */
-final class XlsxExtractor implements DocumentExtractor {
+final class XlsxExtractor implements OoxmlDocumentExtractor {
     static final String MIME="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
     private static final int MAX_CELLS=10000;
     private static final int MAX_SHEETS=100;
 
     @Override public boolean supports(String mime){return MIME.equals(mime);}
 
-    @Override public ParserResponse extract(String mime,byte[] content)throws IOException{
+    @Override public ParserResponse extractPackage(String mime,OPCPackage pack)throws IOException{
         if(!supports(mime))throw new IOException("Unsupported extraction format");
-        OoxmlPackageGuard.configure();
-        try(var pack=OPCPackage.open(new ByteArrayInputStream(content))){
-            if(!MIME.equals(OoxmlPackageGuard.detectFormat(pack)))
-                throw new IOException("Unsupported spreadsheet package");
-            try(var workbook=new XSSFWorkbook(pack)){
+        try(var workbook=new XSSFWorkbook(pack)){
                 if(workbook.getNumberOfSheets()>MAX_SHEETS)
                     throw new IOException("Spreadsheet sheet limit exceeded");
                 var text=new BoundedText();
@@ -41,7 +36,7 @@ final class XlsxExtractor implements DocumentExtractor {
                 }
                 return text.result(mime);
             }
-        }catch(IOException|InvalidFormatException|RuntimeException failure){
+        }catch(IOException|RuntimeException failure){
             throw new IOException("XLSX extraction failed");
         }
     }

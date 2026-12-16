@@ -2,26 +2,21 @@ package dk.dc.riddler.parser.runtime;
 
 import dk.dc.riddler.parser.protocol.ParserResponse;
 import org.apache.poi.openxml4j.opc.OPCPackage;
-import org.apache.poi.openxml4j.exceptions.InvalidFormatException;
 import org.apache.poi.xslf.usermodel.XMLSlideShow;
 import org.apache.poi.xslf.usermodel.XSLFTextShape;
 import java.io.*;
 
 /** Bounded extraction of top-level slide text; no rendering or embedded objects. */
-final class PptxExtractor implements DocumentExtractor {
+final class PptxExtractor implements OoxmlDocumentExtractor {
     static final String MIME="application/vnd.openxmlformats-officedocument.presentationml.presentation";
     private static final int MAX_SLIDES=500;
     private static final int MAX_SHAPES=10000;
 
     @Override public boolean supports(String mime){return MIME.equals(mime);}
 
-    @Override public ParserResponse extract(String mime,byte[] content)throws IOException{
+    @Override public ParserResponse extractPackage(String mime,OPCPackage pack)throws IOException{
         if(!supports(mime))throw new IOException("Unsupported extraction format");
-        OoxmlPackageGuard.configure();
-        try(var pack=OPCPackage.open(new ByteArrayInputStream(content))){
-            if(!MIME.equals(OoxmlPackageGuard.detectFormat(pack)))
-                throw new IOException("Unsupported presentation package");
-            try(var presentation=new XMLSlideShow(pack)){
+        try(var presentation=new XMLSlideShow(pack)){
                 if(presentation.getSlides().size()>MAX_SLIDES)
                     throw new IOException("Presentation slide limit exceeded");
                 var text=new BoundedText();
@@ -39,7 +34,7 @@ final class PptxExtractor implements DocumentExtractor {
                 }
                 return text.result(mime);
             }
-        }catch(IOException|InvalidFormatException|RuntimeException failure){
+        }catch(IOException|RuntimeException failure){
             throw new IOException("PPTX extraction failed");
         }
     }

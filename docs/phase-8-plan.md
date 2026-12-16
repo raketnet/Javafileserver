@@ -379,3 +379,10 @@ across all extractors, preserving strict UTF-8 validation for plain text.
 Regression tests cover exact limits, overflow, split surrogates and traversal
 limits. Aggregate ZIP expansion, double package opening, external relationship
 policy, Office packaged smoke tests and OS isolation remain open. CI pending.
+
+Parser CI #201 passed shared text bounds. OOXML routing now uses a scoped
+package operation and the Office-specific OoxmlDocumentExtractor contract.
+Detection and extraction share one opened package. The outer scope closes
+packages on failure, including when model construction fails; POI model
+closure can also close the package. Standalone extractor calls use the same
+validated package path. CI and performance measurements remain pending.

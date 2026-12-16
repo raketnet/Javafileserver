@@ -32,10 +32,21 @@ public final class ParserChildMain {
         try(var sample=TikaInputStream.get(bytes)){
             mime=MimeTypes.getDefaultMimeTypes().detect(sample,new Metadata(),new ParseContext()).toString();
         }
-        String format=OoxmlFormatDetector.candidate(mime)?OoxmlFormatDetector.detect(bytes):mime;
-        var extractor=EXTRACTORS.stream().filter(candidate->candidate.supports(format))
-                .findFirst().orElseThrow(()->new IOException("Unsupported extraction format"));
-        var result=extractor.extract(format,bytes);
+        ParserResponse result;
+        if(OoxmlFormatDetector.candidate(mime)){
+            result=OoxmlFormatDetector.withPackage(bytes,(format,pack)->{
+                var extractor=extractor(format);
+                if(!(extractor instanceof OoxmlDocumentExtractor office))
+                    throw new IOException("Unsupported OOXML format");
+                return office.extractPackage(format,pack);
+            });
+        }else{
+            result=extractor(mime).extract(mime,bytes);
+        }
         ParserProtocol.writeResponse(output,result.toJson());
+    }
+    private static DocumentExtractor extractor(String mime)throws IOException{
+        return EXTRACTORS.stream().filter(candidate->candidate.supports(mime))
+                .findFirst().orElseThrow(()->new IOException("Unsupported extraction format"));
     }
 }

@@ -13,10 +13,19 @@ final class OoxmlFormatDetector {
                 ||mime.startsWith("application/vnd.openxmlformats-officedocument.");
     }
 
+    @FunctionalInterface
+    interface PackageOperation<T>{
+        T apply(String format,OPCPackage pack)throws IOException;
+    }
+
     static String detect(byte[] content)throws IOException{
+        return withPackage(content,(format,pack)->format);
+    }
+
+    static <T> T withPackage(byte[] content,PackageOperation<T> operation)throws IOException{
         OoxmlPackageGuard.configure();
         try(var pack=OPCPackage.open(new ByteArrayInputStream(content))){
-            return OoxmlPackageGuard.detectFormat(pack);
+            return operation.apply(OoxmlPackageGuard.detectFormat(pack),pack);
         }catch(InvalidFormatException|RuntimeException failure){
             throw new IOException("Invalid OOXML package");
         }
