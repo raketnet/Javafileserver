@@ -138,3 +138,15 @@ runtime to terminate the blocked parser. Cleanup is retried to exercise
 idempotence. CI checks for residual named containers even after test failure.
 The runtime timeout test checks a nonzero exit within 45 seconds; it does not
 independently attest the exact kill reason. Rootless qualification pending.
+
+## Experimental processor registry integration
+
+The Tika module now declares a separate ServiceLoader provider, `tika-podman`.
+It accepts only IMAGE_ID (immutable local SHA-256 ID) and WORK_DIRECTORY
+(absolute trusted directory). The fixed Podman executable and default policy
+cannot be overridden by configuration. All adapters share one process capacity
+slot. Validation and opening do not launch a process. The provider is not
+packaged in the production server; the existing MIME-only provider is unchanged.
+Unit tests cover discovery and configuration. Effective containment, cleanup
+failure fencing across adapter instances, and deployment qualification remain
+open. Do not activate on untrusted input. CI pending.
