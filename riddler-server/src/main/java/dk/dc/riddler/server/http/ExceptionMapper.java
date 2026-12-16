@@ -7,10 +7,17 @@ import io.javalin.config.JavalinConfig;
 import io.javalin.http.HttpResponseException;
 import org.slf4j.LoggerFactory;
 import java.util.Map;
-import java.util.Objects;
 
 public final class ExceptionMapper {
     public void register(JavalinConfig config) {
+        config.routes.exception(RequestRateException.class,
+                (e, ctx) -> ctx.status(429).header("Retry-After", "1").json(Map.of("error", "Request rate exceeded")));
+        config.routes.exception(AuthenticationCapacityException.class,
+                (e, ctx) -> ctx.status(503).header("Retry-After", "1").json(Map.of("error", "Authentication capacity exhausted")));
+        config.routes.exception(dk.dc.riddler.service.security.AuthenticationException.class,
+                (e, ctx) -> ctx.status(401).header("WWW-Authenticate", "Bearer").json(Map.of("error", "Invalid credentials")));
+        config.routes.exception(dk.dc.riddler.service.security.AccessDeniedException.class,
+                (e, ctx) -> ctx.status(403).json(Map.of("error", "Access denied")));
         config.routes.exception(UploadCapacityException.class,
                 (e, ctx) -> ctx.status(503).header("Retry-After", "1").json(Map.of("error", "Upload capacity exhausted")));
         config.routes.exception(UploadTooLargeException.class,
@@ -19,12 +26,12 @@ public final class ExceptionMapper {
                 (e, ctx) -> ctx.status(404).json(Map.of("error", "File not found")));
         config.routes.exception(HttpResponseException.class,
                 (e, ctx) -> ctx.status(e.getStatus()).json(Map.of("error",
-                        Objects.toString(e.getMessage(), "Invalid request"))));
+                        "Invalid request")));
         config.routes.exception(IllegalArgumentException.class,
                 (e, ctx) -> ctx.status(400).json(Map.of("error",
-                        Objects.toString(e.getMessage(), "Invalid request"))));
+                        "Invalid request")));
         config.routes.exception(Exception.class, (e, ctx) -> {
-            LoggerFactory.getLogger(ExceptionMapper.class).error("Request failed", e);
+            LoggerFactory.getLogger(ExceptionMapper.class).error("Request failed (details suppressed)");
             ctx.status(500).json(Map.of("error", "Internal server error"));
         });
     }

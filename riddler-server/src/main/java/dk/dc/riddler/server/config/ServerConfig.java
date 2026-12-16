@@ -8,13 +8,21 @@ import java.util.Map;
 import java.util.Objects;
 
 public record ServerConfig(int port, long maxUploadBytes, String storageType,
-                           StorageConfiguration storageConfiguration) {
+                           StorageConfiguration storageConfiguration, SecuritySettings security) {
     public ServerConfig {
         if (port < 0 || port > 65535) throw new IllegalArgumentException("Invalid PORT");
         if (maxUploadBytes <= 0 || maxUploadBytes > Long.MAX_VALUE - 1048576)
             throw new IllegalArgumentException("Invalid MAX_UPLOAD_BYTES");
         Objects.requireNonNull(storageType);
         Objects.requireNonNull(storageConfiguration);
+        Objects.requireNonNull(security);
+        if(!security.development()) {
+            if(!java.util.Set.of("cas","cas-s3").contains(storageType))
+                throw new IllegalArgumentException("JWT mode requires CAS or CAS-S3");
+            String tenant=storageConfiguration.require("CAS_TENANT_ID");
+            if(!java.util.UUID.fromString(tenant).toString().equals(tenant))
+                throw new IllegalArgumentException("Invalid CAS tenant");
+        }
     }
 
     public static ServerConfig fromEnvironment(Map<String, String> env) {
@@ -49,7 +57,7 @@ public record ServerConfig(int port, long maxUploadBytes, String storageType,
         if (port == 0) throw new IllegalArgumentException("Invalid PORT");
         return new ServerConfig(port, max,
                 value(env, "STORAGE_TYPE", "filesystem").toLowerCase(Locale.ROOT),
-                new StorageConfiguration(values));
+                new StorageConfiguration(values), SecuritySettings.fromEnvironment(env));
     }
 
     private static String value(Map<String, String> env, String key, String fallback) {

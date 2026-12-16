@@ -14,7 +14,7 @@ grep -Fx 'dk.dc.riddler.postgres.PostgresStorageProvider' "$tmp/providers"
 grep -Fx 'dk.dc.riddler.composed.ComposedStorageProvider' "$tmp/providers"
 grep -Fx 'dk.dc.riddler.composed.CasStorageProvider' "$tmp/providers"
 grep -Fx 'dk.dc.riddler.composed.CasS3StorageProvider' "$tmp/providers"
-PORT=17070 STORAGE_TYPE=filesystem STORAGE_PATH="$tmp/data" java -jar "$jar" > "$tmp/server.log" 2>&1 &
+SECURITY_MODE=development PORT=17070 STORAGE_TYPE=filesystem STORAGE_PATH="$tmp/data" java -jar "$jar" > "$tmp/server.log" 2>&1 &
 pid=$!
 for i in {1..30}; do
   if curl -fsS http://localhost:17070/health/ready >/dev/null 2>&1; then break; fi
