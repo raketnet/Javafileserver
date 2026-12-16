@@ -106,3 +106,15 @@ round-trip and deletion. It seeds a job explicitly as a fixture; transactional
 production enqueue remains pending. CI for the new integration test pending.
 README now describes the usable product, startup, storage, secured API and
 operational limitations, without development phase history or CI chronology.
+
+## Transactional publication
+
+CI #137 passed repository integration and regression. Both CAS publication paths
+share the same private publish transaction. The PostgreSQL catalog now accepts an
+immutable trusted processor/revision policy (maximum 32 processors); existing
+constructors use an empty policy. Publication inserts one job per configured
+processor after inserting the live reference, before commit. No enqueue on retry,
+reservation, receipt lookup or startup. Deletion already cascades jobs. Integration
+test covers new/duplicate content, retry, forced enqueue rollback, deletion and
+disabled/restarted catalog. CI pending. Provider composition and worker runtime
+remain unwired; no runtime configuration change or processing execution yet.
