@@ -489,3 +489,9 @@ Only recognized OK and FOUND responses produce verdicts; errors fail closed.
 No signature text persisted. Server packaging remains disabled. Real clamd
 qualification, wire integration tests, cancellation during staging, scanner
 identity/version reporting and resource review remain open. CI pending.
+
+CI #215 passed both full and parser builds. ClamavWireTest exercises actual
+loopback TCP framing, multi-chunk complete content transfer, CLEAN/INFECTED
+mapping, error responses and premature EOF against a simulated scanner.
+Actual clamd service configuration and engine behavior remain unqualified;
+this is protocol integration coverage only. CI pending.
