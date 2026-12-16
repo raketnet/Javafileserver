@@ -56,3 +56,17 @@ and API adapters must enforce their own encoded limits. Verdict remains distinct
 from lifecycle. The interface is a trusted internal contract, not a sandbox;
 full stream validation and result/claim fencing are later orchestration gates.
 Unit tests added; CI pending. No new runtime dependency or behavior yet.
+
+## 8.2 Processor SPI
+
+ProcessorProvider, ProcessorConfiguration and ProcessorRegistry reside in
+riddler-spi under the dedicated processing package. Discovery uses
+ServiceLoader at startup; trusted factories must not allocate resources
+until open. Discovered does not mean enabled. Unknown enabled IDs and duplicate
+IDs reject registry construction. Opening requires explicit enablement and
+exact configuration revision, so old jobs cannot silently execute under a
+changed policy. Each open creates a caller-owned instance; concurrency and
+shutdown belong to orchestration. Configuration is immutable and redacted
+in diagnostic strings. Actual production adapter registration, server wiring
+and architecture enforcement remain pending. A test-only service descriptor
+exercises discovery, enablement, ownership and revision rejection. CI pending.
