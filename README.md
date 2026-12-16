@@ -249,7 +249,8 @@ python3 scripts/smoke-test-parser.py
 ```
 
 See the [architecture guide](docs/architecture.md) and
-[content processing design and qualification gates](docs/phase-8-plan.md).
+[content processing design and qualification gates](docs/phase-8-plan.md),
+and [experimental Linux isolation requirements](docs/parser-isolation.md).
 
 ## Configuration
 

@@ -1,0 +1,48 @@
+# Experimental Linux parser isolation
+
+## Status
+
+The Java isolation contract exists, but no qualified Linux execution provider
+is wired into the server. Do not process untrusted documents in production
+using the direct-process constructor. A separate JVM is not a security sandbox.
+
+## Deployment model
+
+A trusted administrator provisions a dedicated systemd system-service profile.
+The Riddler account must not receive general sudo, arbitrary transient-unit
+creation privileges or permission to change the security profile. The future
+launcher must accept only a fixed parser executable and deployment-controlled
+arguments, with document bytes transported through RDP1. No document-controlled
+command, unit property, environment variable or path is accepted.
+
+The initial immutable profile is represented by SystemdIsolationProfile.
+It describes unit-file settings, not D-Bus property values or a verified
+runtime policy. Resource defaults are 256 MiB memory, no swap, one CPU worth
+of quota, 64 tasks and 30 seconds runtime. These are experimental budgets.
+
+## Required containment
+
+- Non-root, dedicated identity, empty ambient and bounding capabilities.
+- Private network and devices, no privilege escalation or namespace creation.
+- Read-only system mounts and protected home directories.
+- Explicit read allowlist for the JDK, parser artifact and necessary runtime
+  files; isolated, size-bounded temporary storage. ProtectSystem alone does
+  not restrict reads. PrivateTmp alone does not impose a storage quota.
+- Block access to host IPC endpoints, including filesystem Unix sockets.
+  PrivateNetwork and AF_UNIX restriction alone do not ensure this.
+- Qualify seccomp syscall filtering and JVM compatibility.
+- Verify unified cgroups v2, effective memory, swap, CPU and task limits,
+  non-root identity, namespaces and mount restrictions on the target host.
+- No unrestricted fallback on provisioning, startup or verification failure.
+- Whole-cgroup termination and verified cleanup, including descendants after
+  the leader exits, on success, failure, timeout and cancellation.
+
+## Qualification
+
+The future transport and service lifecycle must be designed together; a
+successful systemd client exit alone does not prove service termination.
+Test using a real systemd system manager with the intended privileges.
+Negative probes must cover network, host file access, IPC, process creation,
+memory exhaustion, timeout, descendant cleanup and unavailable isolation.
+Run all parser formats under the effective profile before enabling the
+processor. The profile rendering unit tests do not establish OS enforcement.

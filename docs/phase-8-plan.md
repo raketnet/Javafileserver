@@ -444,3 +444,11 @@ qualification is introduced. Provider cleanup must be bounded and verified;
 launch itself remains synchronous and the cleanup budget is separate from
 execution. Regression tests cover unavailable isolation and invalid budgets.
 CI pending.
+
+Parser CI #210 passed isolation contract tests; full build was still running.
+SystemdIsolationProfile defines an immutable candidate system-service profile
+and renders numeric limits from IsolationPolicy. Unit tests check resource
+mapping and mandatory settings. See [Linux parser isolation](parser-isolation.md)
+for privilege, filesystem, IPC, seccomp and runtime qualification requirements.
+No launcher, privileged service creation or production activation is provided.
+CI pending.
