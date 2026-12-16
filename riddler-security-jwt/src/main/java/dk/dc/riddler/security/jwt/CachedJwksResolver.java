@@ -48,7 +48,7 @@ public final class CachedJwksResolver implements RsaKeyResolver {
                     || rsa.getKeyOperations()!=null && !rsa.getKeyOperations().contains(KeyOperation.VERIFY)
                     || rsa.getAlgorithm()!=null && !JWSAlgorithm.RS256.equals(rsa.getAlgorithm())) continue;
             var key=rsa.toRSAPublicKey();
-            if(key.getModulus().bitLength()>=2048) replacement.put(id,key);
+            if(JwtAuthenticator.supportedKey(key)) replacement.put(id,key);
         }
         keys=Map.copyOf(replacement);
         expires=clock.instant().plus(ttl);

@@ -57,3 +57,12 @@ network egress restrictions are an operational requirement. Unit tests cover
 endpoint validation and body limits; real TLS, slow-response and rotation
 integration tests remain qualification gates. CI #114 failed test compilation
 because of ambiguous Permission imports; the explicit imports fix that issue.
+
+## Additional review hardening
+
+The accepted RSA profile is deliberately restricted to 2048–4096 bits and
+public exponent 65537, for static and cached keys alike. Embedded certificate
+chains are rejected alongside token-provided key URLs and embedded JWKs.
+Missing required claims and untrusted key URL rejection have explicit tests.
+This narrower key profile is a deployment compatibility decision, not an
+assertion that every other RSA key is insecure. CI pending.

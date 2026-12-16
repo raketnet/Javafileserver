@@ -56,6 +56,19 @@ class JwtAuthenticatorTest {
             assertThrows(AuthenticationException.class,()->verifier.authenticate(invalid));
         }
     }
+    @Test void rejectsMissingClaimsAndUntrustedKeyHeaders() throws Exception {
+        for(var c:List.of(claims().expirationTime(null),claims().issueTime(null),
+                claims().jwtID(null),claims().claim("tenant_id",null))) {
+            String invalid=token(c);
+            assertThrows(AuthenticationException.class,()->verifier.authenticate(invalid));
+        }
+        var jwt=new SignedJWT(new JWSHeader.Builder(JWSAlgorithm.RS256)
+                .type(new JOSEObjectType("at+jwt")).keyID("key-1")
+                .jwkURL(java.net.URI.create("https://untrusted.example/keys")).build(),claims().build());
+        jwt.sign(new RSASSASigner(trusted.getPrivate()));
+        assertThrows(AuthenticationException.class,()->verifier.authenticate(jwt.serialize()));
+    }
+
     @Test void rejectsInvalidClaims() throws Exception {
         for(var c:List.of(claims().issuer("https://other.example"),claims().audience("other"),
                 claims().expirationTime(Date.from(NOW)),claims().issueTime(Date.from(NOW.plusSeconds(1))),

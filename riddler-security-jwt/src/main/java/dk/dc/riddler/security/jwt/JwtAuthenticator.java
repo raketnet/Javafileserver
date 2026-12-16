@@ -38,8 +38,14 @@ public final class JwtAuthenticator implements TokenAuthenticator {
     private static RsaKeyResolver staticKey(String id,RSAPublicKey key) {
         required(id);
         Objects.requireNonNull(key);
-        if(key.getModulus().bitLength()<2048) throw new IllegalArgumentException("RSA key too short");
+        if(!supportedKey(key)) throw new IllegalArgumentException("Unsupported RSA key");
         return kid -> id.equals(kid)?key:null;
+    }
+
+    static boolean supportedKey(RSAPublicKey key) {
+        int bits=key.getModulus().bitLength();
+        return bits>=2048 && bits<=4096
+                && java.math.BigInteger.valueOf(65537).equals(key.getPublicExponent());
     }
 
     private static String required(String value) {
@@ -57,10 +63,10 @@ public final class JwtAuthenticator implements TokenAuthenticator {
             if(!JWSAlgorithm.RS256.equals(header.getAlgorithm()) || header.getKeyID()==null || header.getKeyID().isBlank() || header.getKeyID().length()>256
                     || type==null || !Set.of("at+jwt","application/at+jwt").contains(type.toString().toLowerCase(Locale.ROOT))
                     || (header.getCriticalParams()!=null && !header.getCriticalParams().isEmpty())
-                    || header.getJWKURL()!=null || header.getJWK()!=null || header.getX509CertURL()!=null)
+                    || header.getJWKURL()!=null || header.getJWK()!=null || header.getX509CertURL()!=null || header.getX509CertChain()!=null)
                 throw new AuthenticationException();
             RSAPublicKey key=keys.resolve(header.getKeyID());
-            if(key==null || key.getModulus().bitLength()<2048 || !jwt.verify(new RSASSAVerifier(key))) throw new AuthenticationException();
+            if(key==null || !supportedKey(key) || !jwt.verify(new RSASSAVerifier(key))) throw new AuthenticationException();
             var claims=jwt.getJWTClaimsSet();
             if(!issuer.equals(claims.getIssuer()) || !claims.getAudience().contains(audience))
                 throw new AuthenticationException();
