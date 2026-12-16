@@ -23,11 +23,13 @@ public final class ServerLifecycle implements AutoCloseable {
         Javalin app = null;
         try {
             var service = new FileService(storage, config.maxUploadBytes());
-            app = Javalin.create(c -> c.http.maxRequestSize = config.maxUploadBytes() + 1048576);
-            new FileController(service).register(app);
-            new HealthController().register(app, service);
-            new OpenApiController().register(app);
-            new ExceptionMapper().register(app);
+            app = Javalin.create(c -> {
+                c.http.maxRequestSize = config.maxUploadBytes() + 1048576;
+                new FileController(service).register(c);
+                new HealthController().register(c, service);
+                new OpenApiController().register(c);
+                new ExceptionMapper().register(c);
+            });
             app.start(config.port());
             return new ServerLifecycle(app, storage);
         } catch (Exception | Error failure) {

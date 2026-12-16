@@ -174,3 +174,16 @@ Jetty/Javalin migration is separate; no claim that all findings are resolved.
 The ten UNKNOWN license declarations were all first-party dk.dc.riddler
 modules, not unidentified third-party licenses; project licensing still needs
 an explicit owner decision. No license selected on the owner's behalf.
+
+## HTTP stack remediation
+
+Run 49660637064 reports five remaining Maven findings (two high, two medium,
+one low), all Jetty 11.0.25. Netty/Jackson/JDBC alignment passed full CI #103
+and reduced reported findings from 73 to 5; no remaining critical finding.
+Upgrade Javalin 6.7.0 to 7.3.0, using its managed Jetty 12 line rather than
+forcing incompatible Jetty 12 binaries into Javalin 6. Route and exception
+registration now occurs within Javalin.create configuration. Java 21 and
+existing HTTP API paths are unchanged. Retain the existing parent Jackson
+BOM for now; verify JSON serialization compatibility and runtime resolution.
+Full CI and rescanning must pass before declaring the remaining findings fixed.
+See https://javalin.io/migration-guide-javalin-6-to-7 .
