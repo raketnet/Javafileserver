@@ -452,3 +452,11 @@ mapping and mandatory settings. See [Linux parser isolation](parser-isolation.md
 for privilege, filesystem, IPC, seccomp and runtime qualification requirements.
 No launcher, privileged service creation or production activation is provided.
 CI pending.
+
+Parser CI #211 passed the profile tests. LinuxProcessIsolation now restricts
+admission to an exact deployment-configured command, working directory and
+resource policy on Linux. Its internal VerifiedLauncher receives only the
+fixed policy, not caller command arguments. Tests cover refusal before launch,
+launcher failure and missing sandbox handles. The launcher contract is a
+trusted boundary, not actual runtime attestation; no concrete launcher or
+OS containment is implemented. No server activation. CI pending.

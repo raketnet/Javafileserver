@@ -46,3 +46,12 @@ Negative probes must cover network, host file access, IPC, process creation,
 memory exhaustion, timeout, descendant cleanup and unavailable isolation.
 Run all parser formats under the effective profile before enabling the
 processor. The profile rendering unit tests do not establish OS enforcement.
+
+## Java adapter boundary
+
+The internal LinuxProcessIsolation adapter accepts only an exact fixed workload
+and resource policy on Linux. Its VerifiedLauncher contract must establish
+and verify the OS sandbox before allowing document processing. The current
+adapter does not implement that launcher or attest its behavior; it is not
+available for production wiring. The deployment-owned launcher and verified
+whole-cgroup cleanup remain mandatory implementation gates.
