@@ -59,7 +59,7 @@ final class CasRuntime {
     }
 
 
-    /** Attempt both stops even if one fails; never close shared resources on failure. */
+    /** Attempt all stops even if one fails; never close shared resources on failure. */
     static void stopWorkers(AutoCloseable... workers) throws IOException {
         IOException failure=null;
         for(var worker:workers) {
@@ -84,7 +84,7 @@ final class CasRuntime {
         @Override public List<FileRecord> list(int limit,int offset) throws IOException { return coordinator.list(limit,offset); }
         @Override public InputStream open(UUID id) throws IOException { return metrics.download(id); }
         @Override public boolean delete(UUID id) throws IOException { return coordinator.delete(id); }
-        @Override public void close() throws IOException { if(endpoint!=null) endpoint.close(); stopWorkers(collector,reconciliation); coordinator.drainAndClose(Duration.ofSeconds(30)); metrics.close(); }
+        @Override public void close() throws IOException { if(endpoint!=null) endpoint.close(); stopWorkers(processing,collector,reconciliation); coordinator.drainAndClose(Duration.ofSeconds(30)); metrics.close(); }
     }
 
 
