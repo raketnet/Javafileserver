@@ -252,3 +252,20 @@ asynchronous ownership of potentially uninterruptible CAS streams; aggregate
 memory budgets and bounded staging must be reviewed before integration.
 Child-JVM tests cover echo, reuse, output overflow, nonzero exit, timeout and
 input limits. CI pending. No runtime wiring, Tika child, or OS sandbox yet.
+
+## Experimental isolated extraction integration
+
+Interim PR #7 merged the content processing foundation; post-merge CI #177
+and workflow #8 passed. On phase-8-isolated-extraction, supervisor lifecycle
+hardening rejects contention, preserves primary failures and initializes the
+executor before launch. Child JVM regression tests cover interruption, blocked
+stdin and stderr flooding. IsolatedTikaProcessor composes RDP1, the supervisor
+and strict response mapping; it stages input synchronously outside the process
+deadline. ParserChildMain currently detects MIME using Tika and extracts only
+strict UTF-8 plain text, bounded to 4096 UTF-16 units. Unsupported formats fail.
+IsolatedTikaProcessTest exercises the actual child JVM with a 128 MiB heap,
+truncation, unsupported input and recovery. Test classpath is not a production
+parser distribution. No server activation, OS sandbox or PDF/Office extraction.
+CI #185 encountered Docker registry HTTP 401 pulling testcontainers/ryuk;
+rerun requested. New end-to-end test awaits CI. Aggregate memory and cancellation
+qualification remain required before activation.
