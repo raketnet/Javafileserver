@@ -460,3 +460,12 @@ fixed policy, not caller command arguments. Tests cover refusal before launch,
 launcher failure and missing sandbox handles. The launcher contract is a
 trusted boundary, not actual runtime attestation; no concrete launcher or
 OS containment is implemented. No server activation. CI pending.
+
+Parser CI #212 passed Linux adapter admission tests. SystemdProcessSandbox
+adds a lifecycle adapter around a trusted UnitController and protocol transport.
+Cleanup invokes the controller even after transport exit, verifies transport
+termination within the remaining budget, and becomes idempotent only after
+success. Failed verification is propagated. Tests use simulated controllers
+and processes; no real systemd controller, execution identity attestation or
+OS containment is implemented. Controller deadlines remain contractual.
+CI pending.

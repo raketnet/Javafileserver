@@ -55,3 +55,8 @@ and verify the OS sandbox before allowing document processing. The current
 adapter does not implement that launcher or attest its behavior; it is not
 available for production wiring. The deployment-owned launcher and verified
 whole-cgroup cleanup remain mandatory implementation gates.
+
+SystemdProcessSandbox separates unit cleanup from transport cleanup. Its
+UnitController must stop and verify the exact execution cgroup independently
+of the transport state. A successful controller return is currently trusted;
+real systemd verification and bounded controller execution remain open.
