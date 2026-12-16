@@ -236,3 +236,19 @@ The default hook checks non-null configuration only; providers with additional
 settings must explicitly implement validation. Regression tests cover enabled-only
 validation, no allocation and redacted Tika rejection. CI pending. This change
 does not validate external service availability or enable document parsing.
+
+## Isolated protocol and experimental process supervisor
+
+CI #170 passed RDP1 framing and strict Jackson response validation. The new
+riddler-processing-process reactor module is independent of Tika, SPI, core
+and storage. Its single-slot supervisor accepts already bounded byte arrays,
+uses concurrent virtual-thread pipe tasks, discards stderr, clears inherited
+environment variables, checks exit status and bounds output and execution.
+Cleanup forcibly terminates the direct child and checks executor termination;
+failed cleanup disables the instance. The synchronous OS launch cannot itself
+be forcibly timed out, descendant containment is not provided, and cleanup
+has a separate five-second budget. The byte-array interface deliberately avoids
+asynchronous ownership of potentially uninterruptible CAS streams; aggregate
+memory budgets and bounded staging must be reviewed before integration.
+Child-JVM tests cover echo, reuse, output overflow, nonzero exit, timeout and
+input limits. CI pending. No runtime wiring, Tika child, or OS sandbox yet.
