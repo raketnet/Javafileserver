@@ -12,7 +12,7 @@ import java.util.List;
 
 /** Experimental child entry point. Supports explicitly selected document formats. */
 public final class ParserChildMain {
-    private static final List<DocumentExtractor> EXTRACTORS=List.of(new PlainTextExtractor(),new PdfExtractor());
+    private static final List<DocumentExtractor> EXTRACTORS=List.of(new PlainTextExtractor(),new PdfExtractor(),new DocxExtractor());
 
     private ParserChildMain(){}
 
@@ -31,6 +31,13 @@ public final class ParserChildMain {
         String mime;
         try(var sample=TikaInputStream.get(bytes)){
             mime=MimeTypes.getDefaultMimeTypes().detect(sample,new Metadata(),new ParseContext()).toString();
+        }
+        // Core MIME detection may report ZIP for OOXML. Inspect package type only
+        // inside the dedicated parser process using the bounded POI extractor.
+        if("application/zip".equals(mime)||"application/x-tika-ooxml".equals(mime)){
+            var result=new DocxExtractor().extract(DocxExtractor.MIME,bytes);
+            ParserProtocol.writeResponse(output,result.toJson());
+            return;
         }
         var extractor=EXTRACTORS.stream().filter(candidate->candidate.supports(mime))
                 .findFirst().orElseThrow(()->new IOException("Unsupported extraction format"));

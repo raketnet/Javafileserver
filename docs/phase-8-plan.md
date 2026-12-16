@@ -325,3 +325,14 @@ integration tests cover PDF text, truncation, encrypted rejection and recovery.
 The packaged JAR smoke script now generates a valid minimal PDF with xref offsets
 and verifies extracted text through RDP1. No external fixture dependencies.
 New tests await CI; OS containment and production resource qualification remain open.
+
+### Experimental DOCX extraction
+
+Parser CI #195 passed PDF integration and packaged smoke tests. Apache POI
+6.0.1 is introduced only in parser-runtime. DocxExtractor handles main-body
+paragraphs, rejects macro-enabled documents, configures POI entry size/count
+and inflate ratio limits, and bounds retained text. ZIP/OOXML detection falls
+back to Word package parsing; other packages must fail. Tables, headers,
+footers, embedded objects and external retrieval are not implemented. ZIP
+aggregate expansion, library internals, malformed packages, external links,
+packaged smoke coverage and OS containment still require qualification.
