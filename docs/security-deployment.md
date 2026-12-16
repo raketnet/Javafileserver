@@ -60,4 +60,23 @@ released on success and failure. Malformed credentials are rejected before
 admission. This is a fixed initial limit, not a measured tuning recommendation.
 It is not a request-rate limit, connection limit, full request concurrency
 limit or DoS guarantee. Reverse proxy limits, log-flood protection and
-load qualification remain required. CI for this change pending.
+load qualification remain required. CI #122 passed.
+
+## Protected request rate and diagnostic log limits
+
+One constant-memory token bucket per secured controller admits 100 protected
+handler attempts per second with burst 200, before credentials or multipart
+parsing. All clients share the bucket, including malformed credentials. HTTP
+429 and Retry-After: 1 indicate exhaustion. Authentication concurrency remains
+separately bounded at 16. These fixed initial values are not performance claims.
+No per-client fairness is provided; a single client may exhaust shared capacity.
+No untrusted forwarded headers or unbounded client identity map is used.
+The limit does not cover unmatched routes, liveness, connection handling or
+body reception before the handler; enforce proxy-level limits separately.
+
+Default diagnostic logging emits at most four individual decisions per
+permission/outcome combination per one-second window, plus a suppression
+summary on the next event after rollover. Suppressed counts saturate at long
+maximum; no periodic flush, durable delivery or full audit trail is promised.
+Custom audit sinks retain their existing contract. Rate-limited requests use
+RATE_LIMITED. Unit and HTTP regression tests are included; CI pending.

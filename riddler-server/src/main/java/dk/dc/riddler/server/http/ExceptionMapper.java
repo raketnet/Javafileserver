@@ -11,6 +11,8 @@ import java.util.Objects;
 
 public final class ExceptionMapper {
     public void register(JavalinConfig config) {
+        config.routes.exception(RequestRateException.class,
+                (e, ctx) -> ctx.status(429).header("Retry-After", "1").json(Map.of("error", "Request rate exceeded")));
         config.routes.exception(AuthenticationCapacityException.class,
                 (e, ctx) -> ctx.status(503).header("Retry-After", "1").json(Map.of("error", "Authentication capacity exhausted")));
         config.routes.exception(dk.dc.riddler.service.security.AuthenticationException.class,

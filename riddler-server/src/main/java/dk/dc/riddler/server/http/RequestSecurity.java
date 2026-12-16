@@ -9,6 +9,7 @@ public final class RequestSecurity {
     private final TokenAuthenticator authenticator;
     private final AuthorizationPolicy policy;
     private final SecurityAudit audit;
+    private final RequestRateGate rate;
     private final AuthenticationAdmission admission=new AuthenticationAdmission(16);
 
     public RequestSecurity(TokenAuthenticator authenticator, AuthorizationPolicy policy) {
@@ -16,6 +17,11 @@ public final class RequestSecurity {
     }
 
     public RequestSecurity(TokenAuthenticator authenticator, AuthorizationPolicy policy, SecurityAudit audit) {
+        this(authenticator,policy,audit,new RequestRateGate(100,200,System::nanoTime));
+    }
+
+    RequestSecurity(TokenAuthenticator authenticator, AuthorizationPolicy policy, SecurityAudit audit, RequestRateGate rate) {
+        this.rate=Objects.requireNonNull(rate);
         this.audit=Objects.requireNonNull(audit);
         this.authenticator=Objects.requireNonNull(authenticator);
         this.policy=Objects.requireNonNull(policy);
@@ -23,10 +29,14 @@ public final class RequestSecurity {
 
     public SecurityContext require(Context ctx,Permission permission) {
         try {
+            if(!rate.tryAcquire()) throw new RequestRateException();
             var identity=authenticate(ctx);
             policy.require(identity,permission);
             record(permission,SecurityAudit.Outcome.GRANTED);
             return identity;
+        } catch(RequestRateException e) {
+            record(permission,SecurityAudit.Outcome.RATE_LIMITED);
+            throw e;
         } catch(AuthenticationCapacityException e) {
             record(permission,SecurityAudit.Outcome.OVERLOADED);
             throw e;
