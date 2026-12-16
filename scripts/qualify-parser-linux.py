@@ -5,6 +5,7 @@ import os
 import pathlib
 import subprocess
 import sys
+import time
 import uuid
 
 if sys.platform != "linux" or os.geteuid() != 0:
@@ -69,6 +70,63 @@ def isolated_run(argv, **kwargs):
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
+def negative_probe(code, expected):
+    # Retain failed unit until its Result is inspected; do not treat arbitrary
+    # startup failure as successful enforcement.
+    unit = "riddler-parser-negative-" + uuid.uuid4().hex + ".service"
+    command = ["systemd-run", "--quiet", "--wait", "--pipe", "--unit=" + unit]
+    for prop in properties:
+        command.extend(["--property", prop])
+    try:
+        result = subprocess.run(command + ["/usr/bin/python3", "-I", "-c", code],
+                                capture_output=True, timeout=40)
+        assert result.returncode != 0, "Negative probe unexpectedly succeeded"
+        assert b"READY" in result.stdout.splitlines(), "Probe never reached workload"
+        state = subprocess.check_output(
+            ["systemctl", "show", unit, "--property=Result", "--value"],
+            timeout=5, text=True).strip()
+        assert state == expected, f"Unexpected unit result: {state}"
+    finally:
+        subprocess.run(["systemctl", "stop", unit], timeout=10, check=False)
+        subprocess.run(["systemctl", "reset-failed", unit], timeout=10, check=False)
+
+
+def descendant_probe():
+    # The child keeps running after the leader exits. Track its kernel identity
+    # using PID plus start time, so PID reuse cannot produce a false failure.
+    code = """
+import os, time, pathlib
+pid = os.fork()
+if pid == 0:
+    time.sleep(60)
+    os._exit(0)
+stat = pathlib.Path(f'/proc/{pid}/stat').read_text()
+print(f'{pid} {stat.rsplit(")", 1)[1].split()[19]}', flush=True)
+os._exit(0)
+"""
+    result = isolated_run(["/usr/bin/python3", "-I", "-c", code],
+                          capture_output=True, check=True)
+    pid, started = result.stdout.decode("ascii").strip().split()
+    assert pid.isdecimal() and started.isdecimal()
+    path = pathlib.Path("/proc") / pid / "stat"
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        try:
+            fields = path.read_text().rsplit(")", 1)[1].split()
+        except FileNotFoundError:
+            return
+        if fields[19] != started or fields[0] == "Z":
+            return
+        time.sleep(0.05)
+    raise AssertionError("Live descendant remained after unit cleanup")
+
+
 if __name__ == "__main__":
     isolated_run(["/usr/bin/python3", "-I", "-c", probe], check=True)
-    print("Initial systemd probe passed; full containment qualification still required")
+    negative_probe("import time; print('READY', flush=True); time.sleep(60)", "timeout")
+    negative_probe(
+        "print('READY', flush=True); blocks=[]; "
+        "exec('for _ in range(40): blocks.append(bytearray(8*1024*1024))')",
+        "oom-kill")
+    descendant_probe()
+    print("Systemd resource and descendant probes passed; full containment qualification still required")

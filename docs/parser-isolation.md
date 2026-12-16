@@ -88,3 +88,11 @@ unit configuration. This mode is limited to disposable qualification hosts.
 The manual workflow builds fixtures first. Effective limits and JVM
 compatibility remain unverified until the workflow passes. No production
 launcher, complete read allowlist or verified descendant cleanup is provided.
+
+The real-host probe additionally requires a started workload to be terminated
+with systemd Result=timeout or Result=oom-kill for runtime and memory tests.
+A forked-child probe checks that the original child is no longer live after
+leader exit and unit cleanup, using PID plus kernel start time. These bounded
+qualification workloads run only on a disposable administrator-controlled host.
+They do not attest production launcher identity, all descendant races or full
+filesystem/IPC containment. Actual workflow execution remains pending.
