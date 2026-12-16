@@ -40,7 +40,10 @@ class IsolatedTikaProcessTest {
     }
 
     private ProcessingResult extract(IsolatedTikaProcessor processor,String content)throws IOException{
-        byte[] bytes=content.getBytes(StandardCharsets.UTF_8);
+        return extract(processor,content.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private ProcessingResult extract(IsolatedTikaProcessor processor,byte[] bytes)throws IOException{
         UUID id=UUID.randomUUID();
         var job=new ProcessingJobId(new TenantId(UUID.randomUUID()),id,"tika","v1");
         var file=new FileRecord(id,"misleading.pdf","application/pdf",bytes.length,"",Instant.now());
@@ -61,6 +64,19 @@ class IsolatedTikaProcessTest {
             assertEquals(4096,result.attributes().get("text").length());
             assertEquals("true",result.attributes().get("truncated"));
         }
+    }
+
+    @Test void extractsPdfThroughRealChildProcess()throws IOException{
+        var processor=processor();
+        var result=extract(processor,PdfExtractorTest.pdf(2,false));
+        assertEquals("application/pdf",result.attributes().get("detectedMimeType"));
+        assertTrue(result.attributes().get("text").contains("Riddler PDF extraction test line"));
+        assertEquals("false",result.attributes().get("truncated"));
+        result=extract(processor,PdfExtractorTest.pdf(200,false));
+        assertEquals(ParserResponse.MAX_TEXT_LENGTH,result.attributes().get("text").length());
+        assertEquals("true",result.attributes().get("truncated"));
+        assertThrows(IOException.class,()->extract(processor,PdfExtractorTest.pdf(1,true)));
+        assertEquals("Hello world\n",extract(processor,"Hello world\n").attributes().get("text"));
     }
 
     @Test void rejectsUnsupportedContentAndRecovers()throws IOException{

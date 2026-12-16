@@ -319,3 +319,9 @@ PDFBox may repair malformed PDFs; this is not strict structural validation.
 Internal parser allocations remain subject to JVM/process limits, not the Writer.
 Unit and routing tests added; packaged valid-PDF smoke coverage and OS containment
 remain outstanding. Server activation remains disabled.
+
+Parser CI #194 passed the initial PDF extractor tests. Additional real-child
+integration tests cover PDF text, truncation, encrypted rejection and recovery.
+The packaged JAR smoke script now generates a valid minimal PDF with xref offsets
+and verifies extracted text through RDP1. No external fixture dependencies.
+New tests await CI; OS containment and production resource qualification remain open.
