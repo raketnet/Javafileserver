@@ -131,3 +131,10 @@ real runtime. The workflow checks no named parser containers remain.
 Control subprocess output is read concurrently with a bounded deadline and
 size limit. This improves the control pipe handling but does not yet attest
 kernel descendant cleanup or eliminate all startup races. CI pending.
+
+Live Java coverage now includes malformed RDP1 input followed by successful
+reuse of the supervisor, and a partial header with open stdin requiring the
+runtime to terminate the blocked parser. Cleanup is retried to exercise
+idempotence. CI checks for residual named containers even after test failure.
+The runtime timeout test checks a nonzero exit within 45 seconds; it does not
+independently attest the exact kill reason. Rootless qualification pending.

@@ -51,4 +51,6 @@ jobs:
           python3 scripts/smoke-test-parser.py --container podman
           export RIDDLER_PODMAN_IMAGE="$(podman image inspect --format '{{.Id}}' riddler-parser:qualification)"
           mvn -B -pl riddler-processing-process -am clean verify
-          test -z "$(podman ps -a --filter name=riddler-parser- --format '{{.ID}}')"
+      - name: Verify no residual parser containers
+        if: always()
+        run: test -z "$(podman ps -a --filter name=riddler-parser- --format '{{.ID}}')"
