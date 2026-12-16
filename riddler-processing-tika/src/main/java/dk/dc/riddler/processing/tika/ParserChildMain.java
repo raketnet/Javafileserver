@@ -1,5 +1,8 @@
 package dk.dc.riddler.processing.tika;
 
+import dk.dc.riddler.parser.protocol.ParserProtocol;
+import dk.dc.riddler.parser.protocol.ParserResponse;
+
 import com.fasterxml.jackson.core.JsonFactory;
 import org.apache.tika.io.TikaInputStream;
 import org.apache.tika.metadata.Metadata;

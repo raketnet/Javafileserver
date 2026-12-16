@@ -1,18 +1,18 @@
-package dk.dc.riddler.processing.tika;
+package dk.dc.riddler.parser.protocol;
 
 import com.fasterxml.jackson.core.*;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 
 /** Strict, bounded response schema; never interprets extracted text as instructions. */
-record ParserResponse(String detectedMimeType,String text,boolean truncated) {
+public record ParserResponse(String detectedMimeType,String text,boolean truncated) {
     private static final JsonFactory JSON=JsonFactory.builder()
             .enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION)
             .streamReadConstraints(StreamReadConstraints.builder()
                     .maxNestingDepth(2).maxStringLength(4096).maxNameLength(64).build())
             .build();
 
-    ParserResponse {
+    public ParserResponse {
         if(detectedMimeType==null||detectedMimeType.isBlank()
                 ||detectedMimeType.length()>256||text==null||text.length()>4096
                 ||!StandardCharsets.UTF_8.newEncoder().canEncode(detectedMimeType)
@@ -20,7 +20,7 @@ record ParserResponse(String detectedMimeType,String text,boolean truncated) {
             throw new IllegalArgumentException("Invalid parser response");
     }
 
-    static ParserResponse parse(String json)throws IOException{
+    public static ParserResponse parse(String json)throws IOException{
         if(json==null||json.length()>ParserProtocol.MAX_RESPONSE
                 ||!StandardCharsets.UTF_8.newEncoder().canEncode(json)
                 ||json.getBytes(StandardCharsets.UTF_8).length>ParserProtocol.MAX_RESPONSE)
@@ -56,6 +56,8 @@ record ParserResponse(String detectedMimeType,String text,boolean truncated) {
             throw invalid();
         }
     }
+
+    @Override public String toString(){return "ParserResponse[redacted]";}
 
     private static IOException invalid(){return new IOException("Invalid parser response");}
 }

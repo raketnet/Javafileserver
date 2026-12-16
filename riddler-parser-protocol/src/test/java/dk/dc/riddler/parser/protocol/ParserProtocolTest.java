@@ -1,4 +1,4 @@
-package dk.dc.riddler.processing.tika;
+package dk.dc.riddler.parser.protocol;
 
 import java.io.*;
 import java.util.Arrays;

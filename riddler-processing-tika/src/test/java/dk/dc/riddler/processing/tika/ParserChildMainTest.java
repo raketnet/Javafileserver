@@ -1,5 +1,8 @@
 package dk.dc.riddler.processing.tika;
 
+import dk.dc.riddler.parser.protocol.ParserProtocol;
+import dk.dc.riddler.parser.protocol.ParserResponse;
+
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 import org.junit.jupiter.api.Test;

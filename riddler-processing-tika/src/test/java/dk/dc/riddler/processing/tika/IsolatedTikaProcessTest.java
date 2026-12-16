@@ -1,5 +1,8 @@
 package dk.dc.riddler.processing.tika;
 
+import dk.dc.riddler.parser.protocol.ParserProtocol;
+import dk.dc.riddler.parser.protocol.ParserResponse;
+
 import dk.dc.riddler.core.FileRecord;
 import dk.dc.riddler.core.cas.TenantId;
 import dk.dc.riddler.core.processing.*;
@@ -47,7 +50,8 @@ class IsolatedTikaProcessTest {
     }
 
     @Test void extractsAndTruncatesThroughRealChildProcess()throws IOException{
-        try(var processor=processor()){
+        {
+            var processor=processor();
             var result=extract(processor,"Hello world\n");
             assertEquals("text/plain",result.attributes().get("detectedMimeType"));
             assertEquals("Hello world\n",result.attributes().get("text"));
@@ -59,7 +63,8 @@ class IsolatedTikaProcessTest {
     }
 
     @Test void rejectsUnsupportedContentAndRecovers()throws IOException{
-        try(var processor=processor()){
+        {
+            var processor=processor();
             assertThrows(IOException.class,()->extract(processor,"%PDF-1.7\n"));
             assertEquals("Hello world\n",extract(processor,"Hello world\n").attributes().get("text"));
         }
