@@ -20,7 +20,7 @@ public final class ProcessSupervisor {
     private final long timeoutNanos;
     private final int inputLimit,outputLimit;
     private final ReentrantLock slot=new ReentrantLock();
-    private boolean unusable;
+    private volatile boolean unusable;
     private final ProcessIsolation isolation;
     private final IsolationPolicy policy;
 
@@ -55,6 +55,9 @@ public final class ProcessSupervisor {
         this.inputLimit=inputLimit;
         this.outputLimit=outputLimit;
     }
+
+    /** True after launch or cleanup failure; never reset automatically. */
+    public boolean isUnavailable(){return unusable;}
 
     /** Caller must not mutate input during execution. No result from a failed attempt. */
     public byte[] execute(byte[] input)throws IOException{

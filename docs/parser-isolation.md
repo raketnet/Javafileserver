@@ -150,3 +150,10 @@ packaged in the production server; the existing MIME-only provider is unchanged.
 Unit tests cover discovery and configuration. Effective containment, cleanup
 failure fencing across adapter instances, and deployment qualification remain
 open. Do not activate on untrusted input. CI pending.
+
+Shared parser admission is now permanently fenced in the JVM when an isolated
+supervisor reports an unverified launch or cleanup. Releasing a reserved slot
+cannot clear the fence. The experimental Podman provider shares one slot across
+all worker instances. Restart requires administrator inspection of residual
+containers; the fence is not persistent across JVM restarts. Unit tests cover
+cross-adapter launch failure and permanent admission fencing. CI pending.
