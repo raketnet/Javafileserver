@@ -44,3 +44,16 @@ is at least one second. A failed refresh never permits use of expired keys;
 previously cached unexpired known keys remain usable until expiry. The source
 must enforce transport deadlines and response byte limits; HTTPS source and
 HTTP composition are not implemented yet. Tests and CI qualification pending.
+
+## HTTPS source
+
+HttpsJwksSource accepts only a configured HTTPS URI with host, no userinfo
+or fragment. JDK HttpClient uses normal TLS certificate and hostname checks,
+never follows redirects, and enforces a 100 ms–10 s configured deadline
+including body receipt via timed asynchronous completion. A streaming body
+subscriber cancels responses exceeding 65536 bytes. Only HTTP 200 and valid
+UTF-8 proceed to JWKS parsing. Endpoint remains trusted deployment config;
+network egress restrictions are an operational requirement. Unit tests cover
+endpoint validation and body limits; real TLS, slow-response and rotation
+integration tests remain qualification gates. CI #114 failed test compilation
+because of ambiguous Permission imports; the explicit imports fix that issue.
