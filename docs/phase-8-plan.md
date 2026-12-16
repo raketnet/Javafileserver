@@ -130,3 +130,15 @@ Execution failures request a fenced retry; ambiguous persistence failures propag
 One synchronized slot per worker instance, no prefetch. Scheduler, actual CAS
 reader binding, registry composition, enforced execution deadline and shutdown
 remain pending. A lease is not a thread or parser timeout. Tests added; CI pending.
+
+## Scheduler and drain contract
+
+CI #139 stopped before compilation: Maven Central HTTP 429 resolving
+maven-clean-plugin 3.2.0. Worker verification remains pending.
+ProcessingScheduler schedules one fixed-delay task per distinct worker, maximum
+32 slots, no prefetched jobs or unbounded task submissions. Polling failures
+are logged without exception contents. Shutdown cancels future polls and drains
+active slots; timeout/interruption reports failure, and ownership must remain
+held until a subsequent successful close. No forced thread termination or hard
+execution timeout. Composition integration is still pending. Unit tests cover
+bounded execution, drain timeout, retryable close and transient polling failure.
