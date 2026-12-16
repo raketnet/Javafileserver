@@ -22,3 +22,13 @@ HTTPS JWKS refresh and rotation are separate gates, not silently optional
 production guarantees. No HTTP protection exists until composition is wired.
 
 References: RFC 9068, RFC 8725, RFC 7519.
+
+## Static-key implementation
+
+The riddler-security-jwt module uses Nimbus JOSE + JWT 10.11.1 (Apache-2.0,
+https://central.sonatype.com/artifact/com.nimbusds/nimbus-jose-jwt/10.11.1).
+The first adapter accepts one trusted RSA public key (minimum 2048 bits)
+and exact key ID; maximum compact token length 16384 characters, clock skew
+0–120 seconds, maximum lifetime up to one hour. Unknown scopes grant nothing.
+No network calls, HTTP integration or dynamic key rotation yet. Dependency
+resolution, regression and vulnerability qualification remain pending.
