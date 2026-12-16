@@ -167,3 +167,13 @@ slots, duplicate-content logical jobs, persisted results, no implicit backfill,
 tenant isolation, shutdown/reopen and deletion. The test processor counts bytes
 and returns NOT_APPLICABLE, never a scan verdict. New test awaits CI; remote
 CAS-S3 enabled-processing and packaged production adapters remain unverified.
+
+## Remote runtime verification
+
+CI #142 passed the local CAS processing integration regression. The new
+CasS3ProcessingRuntimeTest exercises the equivalent lifecycle against PostgreSQL
+17 and SeaweedFS 4.57, including disabled processing, plugin discovery, duplicate
+content, persisted results, restart, tenant isolation and deletion while retaining
+read access to the surviving logical file. No production code or dependency
+changes. Remote test CI remains pending; this does not qualify production
+remote processing or complete operational recovery gates.
