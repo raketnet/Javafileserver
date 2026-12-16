@@ -3,6 +3,7 @@ package dk.dc.riddler.composed;
 import dk.dc.riddler.core.*;
 import dk.dc.riddler.core.cas.CasTelemetry;
 import dk.dc.riddler.service.*;
+import dk.dc.riddler.service.processing.ProcessingScheduler;
 import dk.dc.riddler.spi.StorageConfiguration;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -18,8 +19,8 @@ final class CasRuntime {
         Opened open(CasTelemetry telemetry) throws IOException;
     }
     record Opened(DeduplicationCoordinator coordinator,GarbageCollector.CleanupTask reconciliation,
-                  Duration reconciliationInterval,int reconciliationBatch) {
-        Opened(DeduplicationCoordinator coordinator) { this(coordinator,null,null,0); }
+                  Duration reconciliationInterval,int reconciliationBatch,ProcessingScheduler processing) {
+        Opened(DeduplicationCoordinator coordinator) { this(coordinator,null,null,0,null); }
     }
 
     static FileStorage open(StorageConfiguration configuration,Duration interval,int batch,Opener opener) throws IOException {
@@ -45,10 +46,11 @@ final class CasRuntime {
                 reconciliation.start();
             }
             collector.start();
-            return new ManagedStorage(coordinator,collector,reconciliation,metrics,endpoint);
+            if(opened.processing()!=null) opened.processing().start();
+            return new ManagedStorage(coordinator,collector,reconciliation,metrics,endpoint,opened.processing());
         } catch (IOException | RuntimeException | Error failure) {
             close(endpoint,failure);
-            try { stopWorkers(collector,reconciliation); }
+            try { stopWorkers(opened.processing(),collector,reconciliation); }
             catch(IOException e) { failure.addSuppressed(e); throw failure; }
             close(coordinator,failure);
             close(registry::close,failure);
@@ -57,10 +59,10 @@ final class CasRuntime {
     }
 
 
-    /** Attempt both stops even if one fails; never close shared resources on failure. */
-    static void stopWorkers(AutoCloseable first,AutoCloseable second) throws IOException {
+    /** Attempt all stops even if one fails; never close shared resources on failure. */
+    static void stopWorkers(AutoCloseable... workers) throws IOException {
         IOException failure=null;
-        for(var worker:new AutoCloseable[]{first,second}) {
+        for(var worker:workers) {
             if(worker==null) continue;
             try { worker.close(); }
             catch(Exception e) {
@@ -75,14 +77,14 @@ final class CasRuntime {
         if(resource!=null) try { resource.close(); } catch(Exception e) { failure.addSuppressed(e); }
     }
 
-    private record ManagedStorage(DeduplicationCoordinator coordinator, GarbageCollector collector, GarbageCollector reconciliation, CasMetrics metrics, MetricsEndpoint endpoint)
+    private record ManagedStorage(DeduplicationCoordinator coordinator, GarbageCollector collector, GarbageCollector reconciliation, CasMetrics metrics, MetricsEndpoint endpoint, ProcessingScheduler processing)
             implements FileStorage {
         @Override public FileRecord save(String n,String t,InputStream in) throws IOException { return metrics.upload(n,t,in); }
         @Override public Optional<FileRecord> find(UUID id) throws IOException { return coordinator.find(id); }
         @Override public List<FileRecord> list(int limit,int offset) throws IOException { return coordinator.list(limit,offset); }
         @Override public InputStream open(UUID id) throws IOException { return metrics.download(id); }
         @Override public boolean delete(UUID id) throws IOException { return coordinator.delete(id); }
-        @Override public void close() throws IOException { if(endpoint!=null) endpoint.close(); stopWorkers(collector,reconciliation); coordinator.drainAndClose(Duration.ofSeconds(30)); metrics.close(); }
+        @Override public void close() throws IOException { if(endpoint!=null) endpoint.close(); stopWorkers(processing,collector,reconciliation); coordinator.drainAndClose(Duration.ofSeconds(30)); metrics.close(); }
     }
 
 

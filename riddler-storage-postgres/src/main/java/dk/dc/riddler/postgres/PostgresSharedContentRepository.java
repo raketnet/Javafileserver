@@ -4,6 +4,7 @@ import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
 import dk.dc.riddler.core.*;
 import dk.dc.riddler.core.cas.*;
+import dk.dc.riddler.core.processing.*;
 import org.flywaydb.core.Flyway;
 
 import java.io.IOException;
@@ -24,13 +25,24 @@ public final class PostgresSharedContentRepository implements SharedContentRepos
             """;
     private final HikariDataSource pool;
     private final CasTelemetry telemetry;
+    private final Map<String,String> processors;
 
     public PostgresSharedContentRepository(String url, String user, String password) {
         this(url,user,password,CasTelemetry.NONE);
     }
 
     public PostgresSharedContentRepository(String url,String user,String password,CasTelemetry telemetry) {
+        this(url,user,password,telemetry,Map.of());
+    }
+
+    /** Trusted startup policy; each new logical publication receives one job per revision. */
+    public PostgresSharedContentRepository(String url,String user,String password,CasTelemetry telemetry,
+                                           Map<String,String> processors) {
         this.telemetry=Objects.requireNonNull(telemetry);
+        this.processors=Map.copyOf(processors);
+        if(this.processors.size()>32) throw new IllegalArgumentException("Too many processors");
+        for(var entry:this.processors.entrySet())
+            new ProcessingJobId(new TenantId(new UUID(0,0)),new UUID(0,0),entry.getKey(),entry.getValue());
         var config = new HikariConfig();
         config.setJdbcUrl(url);
         config.setUsername(user);
@@ -44,6 +56,11 @@ public final class PostgresSharedContentRepository implements SharedContentRepos
             pool.close();
             throw e;
         }
+    }
+
+    /** Borrowed worker port; valid only while this catalog remains open. */
+    public ProcessingJobRepository processingJobs() {
+        return new PostgresProcessingJobRepository(pool);
     }
 
     @FunctionalInterface private interface Work<T> {
@@ -190,6 +207,14 @@ public final class PostgresSharedContentRepository implements SharedContentRepos
                 winner.blob().id().value(),u.tenant().value(),u.operationId()));
         one(update(c,"INSERT INTO riddler_cas_reference(tenant_id,file_id,blob_id) VALUES (?,?,?)",
                 u.tenant().value(),u.fileId(),winner.blob().id().value()));
+        for(var entry:processors.entrySet()) {
+            one(update(c,"""
+                    INSERT INTO riddler_processing_job(tenant_id,file_id,processor_id,revision,status,
+                      created_at,updated_at,next_attempt_at)
+                    SELECT ?,?,?,?,'PENDING',tick.now,tick.now,tick.now
+                    FROM (SELECT clock_timestamp() AS now) tick
+                    """,u.tenant().value(),u.fileId(),entry.getKey(),entry.getValue()));
+        }
         return new PublicationResult.Published(u.metadata(winner));
     }
 

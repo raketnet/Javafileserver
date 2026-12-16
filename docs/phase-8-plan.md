@@ -1,0 +1,254 @@
+# Phase 8 — Content processing extensions
+
+Baseline: master c19dacb; post-merge CI #130 passed.
+Java 21, Maven, no Spring. Experimental single-owner CAS scope.
+
+| Gate | Deliverable | Exit evidence |
+|---|---|---|
+| 8.1 | ADR and processing domain contracts | Immutable job identity, lifecycle and result semantics; contract tests |
+| 8.2 | Trusted startup SPI and registry | Explicit enablement, duplicate/unknown ID rejection, architecture tests |
+| 8.3 | Durable PostgreSQL job orchestration | Atomic publication/deletion, lease fencing, crash/retry integration |
+| 8.4 | Tika extraction adapter | Dependency review, bounded output/input, parser isolation design |
+| 8.5 | ClamAV scan adapter | Protocol qualification, complete stream, fail-closed verdicts |
+| 8.6 | Tenant-scoped processing status and metadata | Authorized API, bounded results, deletion visibility |
+| 8.7 | Operational recovery and resource budgets | Worker shutdown/drain, timeout, retry, backpressure and metrics |
+| 8.8 | Regression, security review and merge | Full CI, dependency scan, known limitations, explicit merge approval |
+
+## Initial scope
+
+Processing is disabled by default; only CAS/CAS-S3 may enable it after
+transactional job support is wired. Both use the same PostgreSQL catalog.
+One configured tenant per server, no runtime plugin installation, no
+cross-tenant caching, no external job broker, no automatic backfill.
+Original file bytes are immutable. Processing failures cannot corrupt storage.
+Advisory scanning is not a quarantine gate. Production parser isolation,
+malware gating, distributed workers and operational qualification are
+separate explicit gates. See ADR 0007.
+
+## Architecture
+
+```mermaid
+flowchart TD
+    HTTP[Secured HTTP] --> S[File service]
+    S --> CAS[CAS coordinator]
+    CAS --> PG[(PostgreSQL catalog and processing jobs)]
+    CAS --> B[Blob store port]
+    W[Processing worker] --> J[Job repository port]
+    J --> PG
+    W --> R[Leased content reader port]
+    R --> CAS
+    W --> P[Processor SPI]
+    P --> T[Tika adapter]
+    P --> C[ClamAV adapter]
+```
+
+Arrows show intended runtime collaboration, not Maven dependency direction.
+No processing plugin may depend on storage implementation or HTTP classes.
+No storage transaction spans parser/scanner calls.
+
+## Status
+
+8.1 domain contracts implemented: ProcessingJobId, ProcessingStatus, ProcessingClaim,
+ProcessingJob, ProcessingResult and ContentProcessor in riddler-core. Immutable
+snapshots validate identity, scheduling and claim invariants. Result attribute
+limits are UTF-16 character counts, not serialized byte budgets; persistence
+and API adapters must enforce their own encoded limits. Verdict remains distinct
+from lifecycle. The interface is a trusted internal contract, not a sandbox;
+full stream validation and result/claim fencing are later orchestration gates.
+Unit tests added; CI pending. No new runtime dependency or behavior yet.
+
+## 8.2 Processor SPI
+
+ProcessorProvider, ProcessorConfiguration and ProcessorRegistry reside in
+riddler-spi under the dedicated processing package. Discovery uses
+ServiceLoader at startup; trusted factories must not allocate resources
+until open. Discovered does not mean enabled. Unknown enabled IDs and duplicate
+IDs reject registry construction. Opening requires explicit enablement and
+exact configuration revision, so old jobs cannot silently execute under a
+changed policy. Each open creates a caller-owned instance; concurrency and
+shutdown belong to orchestration. Configuration is immutable and redacted
+in diagnostic strings. Actual production adapter registration, server wiring
+and architecture enforcement remain pending. A test-only service descriptor
+exercises discovery, enablement, ownership and revision rejection. CI pending.
+
+## 8.3 Durable job schema and worker port
+
+CI #133 verified the core contracts. V9 adds a tenant/logical-file scoped
+processing table with composite identity, scheduling, attempt fencing,
+result-state checks and partial due/lease indexes. The live CAS reference
+foreign key cascades removal on deletion: cancellation is represented by
+absence of the job and result, not a retained CANCELLED tombstone. Permanent
+CAS publication receipts prevent reuse of published logical IDs. This is a
+privacy-oriented refinement of ADR 0007; durable cancellation history is
+not retained. Late completion must be a conditional update, never an upsert.
+The worker-facing ProcessingJobRepository separates claim/complete/fail/read
+from transaction-local publication and deletion. Database clock is authoritative.
+Result JSON storage is capped at 128 KiB encoded; core limits still apply.
+V9 is schema only: no automatic job creation, worker implementation, or
+runtime enablement yet. Migration/schema tests and CI pending.
+
+## PostgreSQL worker repository
+
+PostgresProcessingJobRepository borrows a DataSource and uses bounded transactions,
+SKIP LOCKED claim selection, fresh database-generated attempt IDs, database-time
+leases and bounded exhaustion cleanup. Completion/failure are conditional updates
+on tenant, file, processor revision, attempt ID, attempt number and live lease.
+Results use parameterized PostgreSQL JSON object construction, no new serializer.
+Reads are tenant-scoped and bounded. CI #134 verified the SPI. Repository integration
+tests, transactional enqueue, and worker runtime remain pending; no activation yet.
+
+## Repository integration and product documentation
+
+CI #136 passed compilation and existing regression, including V9 migrations.
+PostgresProcessingJobRepositoryTest adds actual PostgreSQL coverage for concurrent
+claiming, tenant/revision isolation, retry, lease expiry, stale attempts, JSON
+round-trip and deletion. It seeds a job explicitly as a fixture; transactional
+production enqueue remains pending. CI for the new integration test pending.
+README now describes the usable product, startup, storage, secured API and
+operational limitations, without development phase history or CI chronology.
+
+## Transactional publication
+
+CI #137 passed repository integration and regression. Both CAS publication paths
+share the same private publish transaction. The PostgreSQL catalog now accepts an
+immutable trusted processor/revision policy (maximum 32 processors); existing
+constructors use an empty policy. Publication inserts one job per configured
+processor after inserting the live reference, before commit. No enqueue on retry,
+reservation, receipt lookup or startup. Deletion already cascades jobs. Integration
+test covers new/duplicate content, retry, forced enqueue rollback, deletion and
+disabled/restarted catalog. CI pending. Provider composition and worker runtime
+remain unwired; no runtime configuration change or processing execution yet.
+
+## Worker execution unit
+
+CI #138 verified transactional publication. ProcessingWorker in service claims
+one job at a time through the repository, using injected tenant-bound reader and
+processor factory ports. It closes the processor and leased content handle before
+completion; validates identity, expected size and full consumption for CLEAN;
+and rejects observed stream failures. It does not infer a verdict itself.
+Execution failures request a fenced retry; ambiguous persistence failures propagate.
+One synchronized slot per worker instance, no prefetch. Scheduler, actual CAS
+reader binding, registry composition, enforced execution deadline and shutdown
+remain pending. A lease is not a thread or parser timeout. Tests added; CI pending.
+
+## Scheduler and drain contract
+
+CI #139 stopped before compilation: Maven Central HTTP 429 resolving
+maven-clean-plugin 3.2.0. Worker verification remains pending.
+ProcessingScheduler schedules one fixed-delay task per distinct worker, maximum
+32 slots, no prefetched jobs or unbounded task submissions. Polling failures
+are logged without exception contents. Shutdown cancels future polls and drains
+active slots; timeout/interruption reports failure, and ownership must remain
+held until a subsequent successful close. No forced thread termination or hard
+execution timeout. Composition integration is still pending. Unit tests cover
+bounded execution, drain timeout, retryable close and transient polling failure.
+
+## CAS runtime composition
+
+Local and remote CAS now accept explicit PROCESSING_PLUGINS=id:revision selections.
+Empty selection leaves processing disabled; discovery rejects unknown providers.
+Per-plugin settings use PROCESSING_PLUGIN_<id>_ prefix, with prefix removed.
+Maximum 32 slots total, one per plugin by default; PROCESSING_MAX_BYTES defaults
+to the upload limit. Fixed initial 1s poll, 5min lease, 10s retry, three attempts,
+30s shutdown drain. The PostgreSQL catalog owns the worker repository connection
+pool. The reader checks tenant and uses the existing CAS download lease. Offline
+migration and initialization do not enqueue or schedule jobs. Server rejects
+processing selection on legacy providers. Shutdown drains processing before
+closing coordinator resources. No real processor providers packaged yet; CI and
+composition integration tests pending. Plugin configuration revision is a trusted
+operator-managed identifier, not an automatic configuration digest.
+
+## Local runtime verification
+
+CI #140 and #141 passed worker, scheduler and composition regression tests.
+CasProcessingRuntimeTest adds test-only ServiceLoader discovery, disabled and
+unknown selection checks, actual PostgreSQL/local CAS publication, two worker
+slots, duplicate-content logical jobs, persisted results, no implicit backfill,
+tenant isolation, shutdown/reopen and deletion. The test processor counts bytes
+and returns NOT_APPLICABLE, never a scan verdict. New test awaits CI; remote
+CAS-S3 enabled-processing and packaged production adapters remain unverified.
+
+## Remote runtime verification
+
+CI #142 passed the local CAS processing integration regression. The new
+CasS3ProcessingRuntimeTest exercises the equivalent lifecycle against PostgreSQL
+17 and SeaweedFS 4.57, including disabled processing, plugin discovery, duplicate
+content, persisted results, restart, tenant isolation and deletion while retaining
+read access to the surviving logical file. No production code or dependency
+changes. Remote test CI remains pending; this does not qualify production
+remote processing or complete operational recovery gates.
+
+## Runtime shutdown review
+
+CI #145 passed after the remote integration coverage and managed-storage shutdown
+fix. Normal close now drains the processing scheduler before closing shared CAS
+resources, matching startup failure cleanup. A local integration regression
+captures the two newly created processing threads and checks that both terminate
+after storage close; this assumes the default non-parallel test execution.
+Regression CI pending. Hard processor deadlines, parser isolation, operational
+metrics and full recovery qualification remain open gates (8.4–8.8).
+
+## 8.4 Tika dependency and isolation baseline
+
+CI #148 passed the shutdown regression; orchestration gate 8.3 is closed for
+experimental single-owner scope. Introduce riddler-processing-tika as a separate
+reactor module depending on SPI and tika-core 4.3.0 only. Apache License 2.0;
+release and security review baseline: https://tika.apache.org/download and
+https://tika.apache.org/security.html (2026-12-16). 4.3.0 contains the fix for
+CVE-2026-149058 affecting earlier OCR-enabled releases. No OCR, parser bundle,
+server packaging or service registration is introduced by this build step.
+Dependency tree and vulnerability scanning still require CI verification,
+including inherited BOM compatibility. Initial adapter will restrict input and
+output; actual hostile document parsing requires supervised process isolation
+with OS resource and network limits. No production enablement yet.
+
+## Bounded MIME observation
+
+CI #151 passed the initial Tika module build. TikaContentProcessor now uses
+MimeTypes directly on a byte-array sample of at most 64 KiB, without filename
+or declared MIME hints. It rejects a truncated sample, does not close the
+caller stream, and reports detectedMimeType, sampleBytes and sampleLimited
+with NOT_APPLICABLE verdict. Prefix detection is advisory, not complete file
+validation; it may miss container-specific types. Unit tests cover PDF magic,
+read budget, ownership and truncation. CI pending. No provider registration,
+server packaging, document parsing or production isolation is introduced yet.
+
+## Tika SPI registration
+
+CI #154 passed bounded MIME detection and unit tests. TikaProcessorProvider
+registers the trusted `tika` factory through ServiceLoader in the isolated
+module. Discovery does not enable execution. The initial fixed-budget processor
+accepts no plugin-specific settings; unexpected keys are rejected at processor
+open without echoing values. The existing registry enforces exact configuration
+revision and explicit enablement, and each open returns a separate instance.
+Tests cover these contracts. Configuration rejection occurs at open, not at
+registry construction; startup validation remains a follow-up. No server
+packaging or untrusted document extraction is enabled. CI pending.
+
+## Startup configuration validation
+
+CI #158 passed Tika SPI discovery and configuration tests. ProcessorProvider
+now exposes a backwards-compatible, resource-free validateConfiguration hook.
+ProcessorRegistry invokes it for enabled providers during construction before
+storage startup; disabled providers are not validated or opened. Tika rejects
+all unsupported settings at this point and also validates direct factory opens.
+The default hook checks non-null configuration only; providers with additional
+settings must explicitly implement validation. Regression tests cover enabled-only
+validation, no allocation and redacted Tika rejection. CI pending. This change
+does not validate external service availability or enable document parsing.
+
+## Isolated protocol and experimental process supervisor
+
+CI #170 passed RDP1 framing and strict Jackson response validation. The new
+riddler-processing-process reactor module is independent of Tika, SPI, core
+and storage. Its single-slot supervisor accepts already bounded byte arrays,
+uses concurrent virtual-thread pipe tasks, discards stderr, clears inherited
+environment variables, checks exit status and bounds output and execution.
+Cleanup forcibly terminates the direct child and checks executor termination;
+failed cleanup disables the instance. The synchronous OS launch cannot itself
+be forcibly timed out, descendant containment is not provided, and cleanup
+has a separate five-second budget. The byte-array interface deliberately avoids
+asynchronous ownership of potentially uninterruptible CAS streams; aggregate
+memory budgets and bounded staging must be reviewed before integration.
+Child-JVM tests cover echo, reuse, output overflow, nonzero exit, timeout and
+input limits. CI pending. No runtime wiring, Tika child, or OS sandbox yet.

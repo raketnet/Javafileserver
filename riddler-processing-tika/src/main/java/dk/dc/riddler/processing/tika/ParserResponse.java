@@ -1,0 +1,61 @@
+package dk.dc.riddler.processing.tika;
+
+import com.fasterxml.jackson.core.*;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+
+/** Strict, bounded response schema; never interprets extracted text as instructions. */
+record ParserResponse(String detectedMimeType,String text,boolean truncated) {
+    private static final JsonFactory JSON=JsonFactory.builder()
+            .enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION)
+            .streamReadConstraints(StreamReadConstraints.builder()
+                    .maxNestingDepth(2).maxStringLength(4096).maxNameLength(64).build())
+            .build();
+
+    ParserResponse {
+        if(detectedMimeType==null||detectedMimeType.isBlank()
+                ||detectedMimeType.length()>256||text==null||text.length()>4096
+                ||!StandardCharsets.UTF_8.newEncoder().canEncode(detectedMimeType)
+                ||!StandardCharsets.UTF_8.newEncoder().canEncode(text))
+            throw new IllegalArgumentException("Invalid parser response");
+    }
+
+    static ParserResponse parse(String json)throws IOException{
+        if(json==null||json.length()>ParserProtocol.MAX_RESPONSE
+                ||!StandardCharsets.UTF_8.newEncoder().canEncode(json)
+                ||json.getBytes(StandardCharsets.UTF_8).length>ParserProtocol.MAX_RESPONSE)
+            throw new IOException("Invalid parser response");
+        try(var parser=JSON.createParser(json)){
+            if(parser.nextToken()!=JsonToken.START_OBJECT)throw invalid();
+            String mime=null,text=null;
+            Boolean truncated=null;
+            while(parser.nextToken()!=JsonToken.END_OBJECT){
+                if(parser.currentToken()!=JsonToken.FIELD_NAME)throw invalid();
+                String name=parser.currentName();
+                JsonToken value=parser.nextToken();
+                switch(name){
+                    case "detectedMimeType" -> {
+                        if(value!=JsonToken.VALUE_STRING)throw invalid();
+                        mime=parser.getText();
+                    }
+                    case "text" -> {
+                        if(value!=JsonToken.VALUE_STRING)throw invalid();
+                        text=parser.getText();
+                    }
+                    case "truncated" -> {
+                        if(value!=JsonToken.VALUE_TRUE&&value!=JsonToken.VALUE_FALSE)throw invalid();
+                        truncated=value==JsonToken.VALUE_TRUE;
+                    }
+                    default -> throw invalid();
+                }
+            }
+            if(truncated==null||parser.nextToken()!=null)throw invalid();
+            return new ParserResponse(mime,text,truncated);
+        }catch(IOException|IllegalArgumentException failure){
+            // Parser exceptions may contain extracted content; do not retain them.
+            throw invalid();
+        }
+    }
+
+    private static IOException invalid(){return new IOException("Invalid parser response");}
+}
