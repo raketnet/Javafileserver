@@ -23,3 +23,16 @@ the executable JVM on the host for local HTTP development.
 Security qualification remains incomplete: real issuer TLS/JWKS and
 signed-token CAS integration, proxy behavior, audit and DoS safeguards,
 container deployment and dependency review are subsequent gates.
+
+## Signed-token integration gate
+
+CI #119 passed all 15 architecture rules and dependency scan #5 reported
+zero Maven findings. SeaweedFS remains unqualified: 33 findings including
+seven HIGH, twelve MEDIUM, twelve LOW and two UNKNOWN.
+SignedCasHttpTest exercises actual PostgreSQL/CAS storage through the real
+server lifecycle with signed RSA tokens, a deterministic trusted key resolver
+and fixed clock. It covers wrong-tenant, invalid signature, missing credentials,
+read-only mutation denial, valid upload/read/delete and disabled diagnostic
+routes. The package-local composition seam does not change public startup or
+accept request-controlled keys. CI pending. This does not qualify real HTTPS
+JWKS transport, issuer interoperability, or CAS-S3 HTTP deployment.

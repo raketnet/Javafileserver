@@ -26,11 +26,20 @@ public final class ServerLifecycle implements AutoCloseable {
     public static ServerLifecycle start(ServerConfig config, StorageRegistry registry) throws Exception {
         var settings=config.security();
         var clock=Clock.systemUTC();
+        RsaKeyResolver keys=settings.development()?null:new CachedJwksResolver(
+                new HttpsJwksSource(settings.jwks(),Duration.ofSeconds(3)),
+                clock,Duration.ofMinutes(5),Duration.ofSeconds(10));
+        return start(config,registry,keys,clock);
+    }
+
+    /** Package-local composition seam for deterministic signed-token integration tests. */
+    static ServerLifecycle start(ServerConfig config, StorageRegistry registry,
+                                 RsaKeyResolver keys, Clock clock) throws Exception {
+        var settings=config.security();
         var policy=settings.development()?null:new AuthorizationPolicy(new TenantId(
                 UUID.fromString(config.storageConfiguration().require("CAS_TENANT_ID"))));
         var authenticator=settings.development()?null:new JwtAuthenticator(settings.issuer(),settings.audience(),
-                new CachedJwksResolver(new HttpsJwksSource(settings.jwks(),Duration.ofSeconds(3)),
-                        clock,Duration.ofMinutes(5),Duration.ofSeconds(10)),
+                java.util.Objects.requireNonNull(keys),
                 clock,Duration.ofSeconds(30),Duration.ofMinutes(15));
         FileStorage storage = registry.require(config.storageType()).open(config.storageConfiguration());
         Javalin app = null;
