@@ -8,13 +8,41 @@ import java.util.Objects;
 public final class RequestSecurity {
     private final TokenAuthenticator authenticator;
     private final AuthorizationPolicy policy;
+    private final SecurityAudit audit;
 
     public RequestSecurity(TokenAuthenticator authenticator, AuthorizationPolicy policy) {
+        this(authenticator,policy,SecurityAudit.logging());
+    }
+
+    public RequestSecurity(TokenAuthenticator authenticator, AuthorizationPolicy policy, SecurityAudit audit) {
+        this.audit=Objects.requireNonNull(audit);
         this.authenticator=Objects.requireNonNull(authenticator);
         this.policy=Objects.requireNonNull(policy);
     }
 
     public SecurityContext require(Context ctx,Permission permission) {
+        try {
+            var identity=authenticate(ctx);
+            policy.require(identity,permission);
+            record(permission,SecurityAudit.Outcome.GRANTED);
+            return identity;
+        } catch(AuthenticationException e) {
+            record(permission,SecurityAudit.Outcome.INVALID_CREDENTIALS);
+            throw e;
+        } catch(AccessDeniedException e) {
+            record(permission,SecurityAudit.Outcome.DENIED);
+            throw e;
+        }
+    }
+
+    private void record(Permission permission,SecurityAudit.Outcome outcome) {
+        try { audit.record(permission,outcome); }
+        catch(RuntimeException ignored) {
+            // Diagnostics must not change authorization decisions.
+        }
+    }
+
+    private SecurityContext authenticate(Context ctx) {
         var headers=java.util.Collections.list(ctx.req().getHeaders("Authorization"));
         if(headers.size()!=1) throw new AuthenticationException();
         String header=headers.getFirst();
@@ -25,7 +53,6 @@ public final class RequestSecurity {
             throw new AuthenticationException();
         SecurityContext identity=authenticator.authenticate(token);
         if(identity==null) throw new AuthenticationException();
-        policy.require(identity,permission);
         return identity;
     }
 }

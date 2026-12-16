@@ -32,8 +32,9 @@ class SecuredHttpIntegrationTest {
             default -> throw new AuthenticationException();
         };
         var service=new SecuredFileService(new FileService(storage,16),policy);
+        var audit=new java.util.concurrent.ConcurrentLinkedQueue<SecurityAudit.Outcome>();
         var app=Javalin.create(c->{
-            new SecuredFileController(service,new RequestSecurity(authenticator,policy)).register(c);
+            new SecuredFileController(service,new RequestSecurity(authenticator,policy,(permission,outcome)->audit.add(outcome))).register(c);
             new ExceptionMapper().register(c);
         });
         app.start(0);
@@ -58,6 +59,9 @@ class SecuredHttpIntegrationTest {
             assertEquals(200,client.send(HttpRequest.newBuilder(URI.create(base))
                     .header("Authorization","Bearer reader").GET().build(),HttpResponse.BodyHandlers.ofString()).statusCode());
             assertEquals(1,calls.get());
+            assertEquals(10,java.util.Collections.frequency(audit,SecurityAudit.Outcome.INVALID_CREDENTIALS));
+            assertEquals(11,java.util.Collections.frequency(audit,SecurityAudit.Outcome.DENIED));
+            assertEquals(1,java.util.Collections.frequency(audit,SecurityAudit.Outcome.GRANTED));
         } finally {app.stop();}
     }
 }

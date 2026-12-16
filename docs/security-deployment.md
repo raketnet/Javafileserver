@@ -36,3 +36,16 @@ read-only mutation denial, valid upload/read/delete and disabled diagnostic
 routes. The package-local composition seam does not change public startup or
 accept request-controlled keys. CI pending. This does not qualify real HTTPS
 JWKS transport, issuer interoperability, or CAS-S3 HTTP deployment.
+
+## Authorization decision telemetry
+
+RequestSecurity records exactly one fixed-enum permission/outcome decision
+per attempted protected handler authorization via SecurityAudit. The default
+SLF4J logger is riddler.security.audit. No tokens, subjects, tenant IDs,
+file IDs, filenames, URLs, request headers or exception contents are logged
+by this component. GRANTED means permission granted, not successful storage
+operation. Logging failures cannot grant access or change a decision.
+This is diagnostic security telemetry, not a durable compliance audit trail;
+actor attribution, retention, integrity, rate limiting and log-flood protection
+remain operational gates. Proxy and generic exception logging need separate
+review. HTTP regression asserts outcome counts; CI pending.
