@@ -111,3 +111,16 @@ production enforcement. Rootless Podman is the preferred deployment candidate.
 No runtime socket mount or production wiring is authorized by this change.
 Java lifecycle adapter, effective policy attestation and negative containment
 qualification remain required; no unrestricted fallback is acceptable.
+
+## Experimental Java Podman adapter
+
+PodmanProcessIsolation implements the existing isolation port for a fixed local
+image ID and parser-default policy. It requires rootless cgroup v2 mode, invokes
+a fixed command with no mounts, disables pulling and logging, sets a runtime
+timeout, and removes the named container before checking runtime absence.
+Unit tests cover fixed arguments and rejection of mutable image references.
+Docker qualification #1 passed all five formats. The Java Podman adapter is
+not wired into the server and is not qualified: effective resource attestation,
+startup/cleanup races, bounded control subprocess I/O and real rootless
+lifecycle/descendant verification remain mandatory. Dedicated account and
+trusted runtime configuration required. No claim of production isolation.
