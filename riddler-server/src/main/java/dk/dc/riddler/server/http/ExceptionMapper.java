@@ -29,7 +29,7 @@ public final class ExceptionMapper {
                         "Invalid request")));
         config.routes.exception(IllegalArgumentException.class,
                 (e, ctx) -> ctx.status(400).json(Map.of("error",
-                        Objects.toString(e.getMessage(), "Invalid request"))));
+                        "Invalid request")));
         config.routes.exception(Exception.class, (e, ctx) -> {
             LoggerFactory.getLogger(ExceptionMapper.class).error("Request failed (details suppressed)");
             ctx.status(500).json(Map.of("error", "Internal server error"));
