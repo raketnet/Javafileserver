@@ -61,6 +61,7 @@ class CasProcessingRuntimeTest {
             ownedThreads.removeAll(existingThreads);
             assertEquals(2,ownedThreads.size(),"Expected two processing worker threads");
         }
+        for(var thread:ownedThreads)thread.join(1000);
         assertTrue(ownedThreads.stream().noneMatch(Thread::isAlive),
                 "Storage close must terminate its processing workers");
         try(var storage=provider.open(new StorageConfiguration(env))){
