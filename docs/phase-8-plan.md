@@ -118,3 +118,15 @@ reservation, receipt lookup or startup. Deletion already cascades jobs. Integrat
 test covers new/duplicate content, retry, forced enqueue rollback, deletion and
 disabled/restarted catalog. CI pending. Provider composition and worker runtime
 remain unwired; no runtime configuration change or processing execution yet.
+
+## Worker execution unit
+
+CI #138 verified transactional publication. ProcessingWorker in service claims
+one job at a time through the repository, using injected tenant-bound reader and
+processor factory ports. It closes the processor and leased content handle before
+completion; validates identity, expected size and full consumption for CLEAN;
+and rejects observed stream failures. It does not infer a verdict itself.
+Execution failures request a fenced retry; ambiguous persistence failures propagate.
+One synchronized slot per worker instance, no prefetch. Scheduler, actual CAS
+reader binding, registry composition, enforced execution deadline and shutdown
+remain pending. A lease is not a thread or parser timeout. Tests added; CI pending.
