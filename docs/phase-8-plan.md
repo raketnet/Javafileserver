@@ -187,3 +187,17 @@ captures the two newly created processing threads and checks that both terminate
 after storage close; this assumes the default non-parallel test execution.
 Regression CI pending. Hard processor deadlines, parser isolation, operational
 metrics and full recovery qualification remain open gates (8.4–8.8).
+
+## 8.4 Tika dependency and isolation baseline
+
+CI #148 passed the shutdown regression; orchestration gate 8.3 is closed for
+experimental single-owner scope. Introduce riddler-processing-tika as a separate
+reactor module depending on SPI and tika-core 4.3.0 only. Apache License 2.0;
+release and security review baseline: https://tika.apache.org/download and
+https://tika.apache.org/security.html (2026-12-16). 4.3.0 contains the fix for
+CVE-2026-149058 affecting earlier OCR-enabled releases. No OCR, parser bundle,
+server packaging or service registration is introduced by this build step.
+Dependency tree and vulnerability scanning still require CI verification,
+including inherited BOM compatibility. Initial adapter will restrict input and
+output; actual hostile document parsing requires supervised process isolation
+with OS resource and network limits. No production enablement yet.
