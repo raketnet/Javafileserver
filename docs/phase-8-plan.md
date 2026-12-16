@@ -512,3 +512,11 @@ and simulated storage/authentication: missing/invalid credentials, foreign
  tenant, missing permission, authorization before UUID parsing/storage access,
 response projection, pagination, no-store and deletion visibility. Real JWT
 and PostgreSQL composition coverage for the new route remain open. CI pending.
+
+## 8.7 Scheduler telemetry
+
+CAS runtime registers riddler.processing.tick timers with three fixed outcomes:
+idle, handled, error. Handled means a claimed job was processed or a failure
+transition attempted; it is not a successful verdict counter. No file or tenant
+labels. Metrics failures cannot stop the polling loop. Unit coverage added;
+CI pending. Durable transition metrics and deployment qualification remain open.

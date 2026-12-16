@@ -48,7 +48,7 @@ final class CasRuntime {
                 reconciliation.start();
             }
             collector.start();
-            if(opened.processing()!=null) opened.processing().start();
+            if(opened.processing()!=null) opened.processing().start(new ProcessingMetrics(registry));
             return new ManagedStorage(coordinator,collector,reconciliation,metrics,endpoint,opened.processing(),opened.tenant(),opened.jobs());
         } catch (IOException | RuntimeException | Error failure) {
             close(endpoint,failure);
