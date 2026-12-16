@@ -21,3 +21,14 @@ S3-compatible backend. No backend version selected before compatibility
 and license review. No automatic migration or distributed fencing claim.
 
 See [ADR 0005](adr/0005-s3-blob-storage.md).
+
+## Exit status (PR #5)
+
+Implementation steps 6.1–6.7 are complete within experimental scope. CI #104
+passed full regression and executable JAR smoke after HTTP stack migration.
+The 72-scenario benchmark ran separately before dependency hardening.
+Maven scan #4 reports zero findings; container scan reports 33. Step 6.8
+awaits final branch CI, review and explicit merge approval. Dropped-response
+and actual network partition qualification, coordinated restore, sustained
+sweep cost and remote packaged HTTP end-to-end testing remain production gates.
+See [review](phase-6-review.md) and [PR #5](https://github.com/raketnet/Javafileserver/pull/5).

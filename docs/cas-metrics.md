@@ -48,3 +48,17 @@ processes can read aggregate operational data. Do not proxy it publicly.
 The JDK HTTP server provides a minimal local diagnostic endpoint, not a
 production monitoring gateway. Percentiles are local estimates; aggregated
 histogram configuration remains future work.
+
+## Remote reconciliation metrics (phase 6)
+
+The CAS-S3 runtime independently instruments the periodic CLEANED-generation
+sweep:
+- riddler.cas.reconciliation.duration
+- riddler.cas.reconciliation.attempts (completed/failed)
+- riddler.cas.reconciliation.run.failures
+
+A completed attempt means an acknowledged delete call, not necessarily a
+previously present object or reclaimed bytes. Batch duration includes catalog
+access and remote calls; it is not backlog size. No tenant or blob identifiers
+are tags. CI #104 passed instrumentation regression coverage. Sustained sweep
+cost and backlog measurement remain open. Local CAS does not schedule this worker.

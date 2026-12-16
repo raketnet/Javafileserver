@@ -1,6 +1,6 @@
 # ADR 0005 — Remote immutable blob storage
 
-Status: implemented for experimental single-host CAS-S3; final dependency review and merge pending. Not a production approval.
+Status: implemented for experimental single-host CAS-S3; CI #104 and Maven scan verified; PR #5 merge pending. Not a production approval.
 
 ## Context
 
@@ -27,7 +27,7 @@ than implementing a second deduplication engine.
 - First implementation: bounded local staging for unknown input length,
   calculate SHA-256 and exact length during staging, then upload a replayable
   body using conditional single PUT. No whole-file heap buffering.
-  Reserve and bound staging disk; clean abandoned local stages under ownership.
+  Bound active staging by admission limits; recover abandoned stages under ownership and fail closed on cleanup failure. This is not a filesystem quota.
   Multipart is deferred until conditional completion and abort/recovery tests.
 - ETag is not SHA-256. Store explicit digest metadata and verify the backend's
   integrity-check capability. The descriptor must represent actual bytes;

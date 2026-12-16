@@ -41,7 +41,7 @@ classDiagram
   FileService --> DownloadHandle
 ```
 
-## PostgreSQL data model
+## Legacy PostgreSQL data model
 
 ```mermaid
 erDiagram
@@ -75,7 +75,7 @@ FileService contains transport-independent use cases and depends only on core. I
 
 ## HTTP composition and lifecycle
 
-Application reads configuration, discovers providers and starts ServerLifecycle. Controllers register transport-specific routes and delegate use cases to FileService. ServerLifecycle owns the Javalin instance and storage, stops HTTP before closing storage, and attempts cleanup on startup failure. The HTTP routes and deployment environment keys remain unchanged.
+Application reads configuration, discovers providers and starts ServerLifecycle. Javalin 7.3.0 uses Jetty 12. Controllers register routes and exception handlers inside Javalin.create configuration and delegate use cases to FileService. ServerLifecycle owns the Javalin instance and storage, stops HTTP before closing storage, and attempts cleanup on startup failure. The HTTP routes and deployment environment keys remain unchanged.
 
 ## Automated architecture and HTTP tests
 
@@ -86,6 +86,36 @@ ArchUnit checks dependency boundaries and package cycles. HTTP integration tests
 See the [README](../README.md) for runtime and module diagrams, profile setup,
 and API examples. Phase 3 uses a transactional metadata journal and immutable
 BlobStore. Phase 4 adds a separate shared content catalog, tenant-scoped keys,
-physical reader leases and a lifecycle-managed collector. Both providers use
+physical reader leases and a lifecycle-managed collector. The composed and local CAS providers use
 explicit local ownership and persistent namespace binding. See the phase 3 and
 CAS ADRs for invariants, and [CAS runtime](cas-storage.md) for current limits.
+
+## Remote CAS extension (phase 6)
+
+```mermaid
+flowchart TD
+  Registry[StorageRegistry] --> Local[CAS provider]
+  Registry --> Remote[CAS-S3 provider]
+  Local --> Runtime[Shared CAS runtime]
+  Remote --> Runtime
+  Runtime --> Coordinator[DeduplicationCoordinator]
+  Runtime --> GC[GarbageCollector]
+  Runtime --> Sweep[RemoteReconciliation - CAS-S3 only]
+  Coordinator --> Catalog[SharedContentRepository]
+  Coordinator --> Blob[BlobStore]
+  GC --> Coordinator
+  Sweep --> Cleaned[CleanedGenerationCatalog]
+  Sweep --> Blob
+  Catalog --> PG[(PostgreSQL)]
+  Cleaned --> PG
+  Blob --> FS[FilesystemBlobStore - local]
+  Blob --> S3[S3BlobStore - remote]
+```
+
+Only the chosen storage profile is opened. AWS SDK types remain in the S3
+adapter. The composed module owns startup, instrumentation and shutdown.
+Remote storage requires three matching namespace markers, dedicated staging,
+an unversioned bucket and explicit single-host ownership. CLEANED identities
+remain durable for repeated late-write reconciliation. This is not a distributed
+coordinator or HA design. See [ADR 0005](adr/0005-s3-blob-storage.md) and
+[phase 6 review](phase-6-review.md).
