@@ -479,3 +479,13 @@ The tests use ordinary temporary files, not a real cgroup. Synchronous kernel
 reads and stop-action deadlines are not forcibly bounded by this adapter.
 Concrete privileged launcher, identity verification and real Linux qualification
 remain open. CI pending.
+
+## 8.5 Experimental ClamAV adapter
+
+Added independent riddler-processing-clamav module and SPI provider. Fixed IPv4
+loopback endpoint, configurable PORT, bounded complete input staging, INSTREAM
+framing, strict NUL-terminated verdict parsing and socket deadline watchdog.
+Only recognized OK and FOUND responses produce verdicts; errors fail closed.
+No signature text persisted. Server packaging remains disabled. Real clamd
+qualification, wire integration tests, cancellation during staging, scanner
+identity/version reporting and resource review remain open. CI pending.
