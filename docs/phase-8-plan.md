@@ -48,5 +48,11 @@ No storage transaction spans parser/scanner calls.
 
 ## Status
 
-8.1 initiated. ADR accepted for implementation; code contracts, tests and
-all other gates remain pending. No new runtime dependency or behavior yet.
+8.1 domain contracts implemented: ProcessingJobId, ProcessingStatus, ProcessingClaim,
+ProcessingJob, ProcessingResult and ContentProcessor in riddler-core. Immutable
+snapshots validate identity, scheduling and claim invariants. Result attribute
+limits are UTF-16 character counts, not serialized byte budgets; persistence
+and API adapters must enforce their own encoded limits. Verdict remains distinct
+from lifecycle. The interface is a trusted internal contract, not a sandbox;
+full stream validation and result/claim fencing are later orchestration gates.
+Unit tests added; CI pending. No new runtime dependency or behavior yet.
