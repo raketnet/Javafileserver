@@ -124,3 +124,10 @@ not wired into the server and is not qualified: effective resource attestation,
 startup/cleanup races, bounded control subprocess I/O and real rootless
 lifecycle/descendant verification remain mandatory. Dedicated account and
 trusted runtime configuration required. No claim of production isolation.
+
+Rootless Podman CI now builds the parser image, exercises all formats and
+runs an opt-in Java ProcessSupervisor integration test twice against the
+real runtime. The workflow checks no named parser containers remain.
+Control subprocess output is read concurrently with a bounded deadline and
+size limit. This improves the control pipe handling but does not yet attest
+kernel descendant cleanup or eliminate all startup races. CI pending.

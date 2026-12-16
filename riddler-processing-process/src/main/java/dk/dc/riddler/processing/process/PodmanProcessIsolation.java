@@ -4,7 +4,7 @@ import java.io.*;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.*;
-import java.util.concurrent.TimeUnit;
+import java.util.concurrent.*;
 
 /**
  * Experimental rootless Podman adapter for a fixed, locally provisioned image.
@@ -65,19 +65,26 @@ public final class PodmanProcessIsolation implements ProcessIsolation {
 
     private String query(List<String> command,Duration budget)throws IOException{
         var process=builder(command).start();
+        long deadline=System.nanoTime()+budget.toNanos();
+        FutureTask<byte[]> output=new FutureTask<>(()->process.getInputStream().readNBytes(4097));
+        Thread reader=Thread.startVirtualThread(output);
         try{
             process.getOutputStream().close();
-            if(!process.waitFor(budget.toNanos(),TimeUnit.NANOSECONDS))
+            byte[] data=output.get(remaining(deadline).toNanos(),TimeUnit.NANOSECONDS);
+            if(!process.waitFor(remaining(deadline).toNanos(),TimeUnit.NANOSECONDS))
                 throw new IOException("Podman control deadline exceeded");
             if(process.exitValue()!=0)throw new IOException("Podman control command failed");
-            byte[] data=process.getInputStream().readNBytes(4097);
             if(data.length>4096)throw new IOException("Podman control response too large");
             return new String(data,java.nio.charset.StandardCharsets.UTF_8);
         }catch(InterruptedException e){
             Thread.currentThread().interrupt();
             throw new InterruptedIOException("Podman control interrupted");
+        }catch(ExecutionException|TimeoutException e){
+            throw new IOException("Podman control response failed");
         }finally{
             if(process.isAlive())process.destroyForcibly();
+            output.cancel(true);
+            reader.interrupt();
         }
     }
 
@@ -90,6 +97,7 @@ public final class PodmanProcessIsolation implements ProcessIsolation {
 
         @Override public synchronized void terminate(Duration budget)throws IOException{
             if(removed)return;
+            if(budget.isNegative()||budget.isZero())throw new IllegalArgumentException("Invalid cleanup budget");
             long deadline=System.nanoTime()+budget.toNanos();
             // Stop the run client first to prevent it racing a subsequent removal.
             if(transport.isAlive())transport.destroyForcibly();
