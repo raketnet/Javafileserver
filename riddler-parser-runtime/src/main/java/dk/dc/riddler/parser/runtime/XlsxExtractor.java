@@ -18,24 +18,23 @@ final class XlsxExtractor implements OoxmlDocumentExtractor {
     @Override public ParserResponse extractPackage(String mime,OPCPackage pack)throws IOException{
         if(!supports(mime))throw new IOException("Unsupported extraction format");
         try(var workbook=new XSSFWorkbook(pack)){
-                if(workbook.getNumberOfSheets()>MAX_SHEETS)
-                    throw new IOException("Spreadsheet sheet limit exceeded");
-                var text=new BoundedText();
-                int cells=0;
-                outer:
-                for(var sheet:workbook){
-                    for(var row:sheet){
-                        for(var cell:row){
-                            if(++cells>MAX_CELLS){text.markTruncated();break outer;}
-                            String value=value(cell);
-                            if(value.isEmpty())continue;
-                            value+="\n";
-                            if(!text.append(value))break outer;
-                        }
+            if(workbook.getNumberOfSheets()>MAX_SHEETS)
+                throw new IOException("Spreadsheet sheet limit exceeded");
+            var text=new BoundedText();
+            int cells=0;
+            outer:
+            for(var sheet:workbook){
+                for(var row:sheet){
+                    for(var cell:row){
+                        if(++cells>MAX_CELLS){text.markTruncated();break outer;}
+                        String value=value(cell);
+                        if(value.isEmpty())continue;
+                        value+="\n";
+                        if(!text.append(value))break outer;
                     }
                 }
-                return text.result(mime);
             }
+            return text.result(mime);
         }catch(IOException|RuntimeException failure){
             throw new IOException("XLSX extraction failed");
         }

@@ -17,23 +17,22 @@ final class PptxExtractor implements OoxmlDocumentExtractor {
     @Override public ParserResponse extractPackage(String mime,OPCPackage pack)throws IOException{
         if(!supports(mime))throw new IOException("Unsupported extraction format");
         try(var presentation=new XMLSlideShow(pack)){
-                if(presentation.getSlides().size()>MAX_SLIDES)
-                    throw new IOException("Presentation slide limit exceeded");
-                var text=new BoundedText();
-                int shapes=0;
-                outer:
-                for(var slide:presentation.getSlides()){
-                    for(var shape:slide.getShapes()){
-                        if(++shapes>MAX_SHAPES){text.markTruncated();break outer;}
-                        if(!(shape instanceof XSLFTextShape textShape))continue;
-                        String value=textShape.getText();
-                        if(value==null||value.isEmpty())continue;
-                        value+="\n";
-                        if(!text.append(value))break outer;
-                    }
+            if(presentation.getSlides().size()>MAX_SLIDES)
+                throw new IOException("Presentation slide limit exceeded");
+            var text=new BoundedText();
+            int shapes=0;
+            outer:
+            for(var slide:presentation.getSlides()){
+                for(var shape:slide.getShapes()){
+                    if(++shapes>MAX_SHAPES){text.markTruncated();break outer;}
+                    if(!(shape instanceof XSLFTextShape textShape))continue;
+                    String value=textShape.getText();
+                    if(value==null||value.isEmpty())continue;
+                    value+="\n";
+                    if(!text.append(value))break outer;
                 }
-                return text.result(mime);
             }
+            return text.result(mime);
         }catch(IOException|RuntimeException failure){
             throw new IOException("PPTX extraction failed");
         }

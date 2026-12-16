@@ -14,12 +14,12 @@ final class DocxExtractor implements OoxmlDocumentExtractor {
     @Override public ParserResponse extractPackage(String mime,OPCPackage pack)throws IOException{
         if(!supports(mime))throw new IOException("Unsupported extraction format");
         try(var document=new XWPFDocument(pack)){
-                var text=new BoundedText();
-                for(var paragraph:document.getParagraphs()){
-                    String value=paragraph.getText()+"\n";
-                    if(!text.append(value))break;
-                }
-                return text.result(mime);
+            var text=new BoundedText();
+            for(var paragraph:document.getParagraphs()){
+                String value=paragraph.getText()+"\n";
+                if(!text.append(value))break;
+            }
+            return text.result(mime);
         }catch(IOException|RuntimeException failure){
             throw new IOException("DOCX extraction failed");
         }
