@@ -96,3 +96,13 @@ on tenant, file, processor revision, attempt ID, attempt number and live lease.
 Results use parameterized PostgreSQL JSON object construction, no new serializer.
 Reads are tenant-scoped and bounded. CI #134 verified the SPI. Repository integration
 tests, transactional enqueue, and worker runtime remain pending; no activation yet.
+
+## Repository integration and product documentation
+
+CI #136 passed compilation and existing regression, including V9 migrations.
+PostgresProcessingJobRepositoryTest adds actual PostgreSQL coverage for concurrent
+claiming, tenant/revision isolation, retry, lease expiry, stale attempts, JSON
+round-trip and deletion. It seeds a job explicitly as a fixture; transactional
+production enqueue remains pending. CI for the new integration test pending.
+README now describes the usable product, startup, storage, secured API and
+operational limitations, without development phase history or CI chronology.
