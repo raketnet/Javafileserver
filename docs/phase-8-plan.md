@@ -1,0 +1,52 @@
+# Phase 8 — Content processing extensions
+
+Baseline: master c19dacb; post-merge CI #130 passed.
+Java 21, Maven, no Spring. Experimental single-owner CAS scope.
+
+| Gate | Deliverable | Exit evidence |
+|---|---|---|
+| 8.1 | ADR and processing domain contracts | Immutable job identity, lifecycle and result semantics; contract tests |
+| 8.2 | Trusted startup SPI and registry | Explicit enablement, duplicate/unknown ID rejection, architecture tests |
+| 8.3 | Durable PostgreSQL job orchestration | Atomic publication/deletion, lease fencing, crash/retry integration |
+| 8.4 | Tika extraction adapter | Dependency review, bounded output/input, parser isolation design |
+| 8.5 | ClamAV scan adapter | Protocol qualification, complete stream, fail-closed verdicts |
+| 8.6 | Tenant-scoped processing status and metadata | Authorized API, bounded results, deletion visibility |
+| 8.7 | Operational recovery and resource budgets | Worker shutdown/drain, timeout, retry, backpressure and metrics |
+| 8.8 | Regression, security review and merge | Full CI, dependency scan, known limitations, explicit merge approval |
+
+## Initial scope
+
+Processing is disabled by default; only CAS/CAS-S3 may enable it after
+transactional job support is wired. Both use the same PostgreSQL catalog.
+One configured tenant per server, no runtime plugin installation, no
+cross-tenant caching, no external job broker, no automatic backfill.
+Original file bytes are immutable. Processing failures cannot corrupt storage.
+Advisory scanning is not a quarantine gate. Production parser isolation,
+malware gating, distributed workers and operational qualification are
+separate explicit gates. See ADR 0007.
+
+## Architecture
+
+```mermaid
+flowchart TD
+    HTTP[Secured HTTP] --> S[File service]
+    S --> CAS[CAS coordinator]
+    CAS --> PG[(PostgreSQL catalog and processing jobs)]
+    CAS --> B[Blob store port]
+    W[Processing worker] --> J[Job repository port]
+    J --> PG
+    W --> R[Leased content reader port]
+    R --> CAS
+    W --> P[Processor SPI]
+    P --> T[Tika adapter]
+    P --> C[ClamAV adapter]
+```
+
+Arrows show intended runtime collaboration, not Maven dependency direction.
+No processing plugin may depend on storage implementation or HTTP classes.
+No storage transaction spans parser/scanner calls.
+
+## Status
+
+8.1 initiated. ADR accepted for implementation; code contracts, tests and
+all other gates remain pending. No new runtime dependency or behavior yet.

@@ -40,3 +40,10 @@ The aggregate Maven SBOM scan is report-only and does not prove security.
 Candidate for phase 7 merge as experimental functionality once final scan
 and latest CI are reviewed and merge explicitly approved. No production
 approval or change to phase 6 ownership limitations.
+
+## Merge evidence
+
+PR #6 merged as c19dacb. Post-merge CI #130 passed. Final pre-merge
+CI #128 passed; dependency review #6 reported zero Maven findings and
+33 SeaweedFS findings (7 HIGH, 12 MEDIUM, 12 LOW, 2 UNKNOWN).
+Experimental functionality only; remaining qualification above unchanged.
