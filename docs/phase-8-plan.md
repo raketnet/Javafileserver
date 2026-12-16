@@ -506,3 +506,9 @@ worker claim tokens and tenant IDs, and disables response caching. Visibility
 is checked before and after the query; concurrent deletion is not a single
 transactional snapshot. No processor activation. API and CAS integration
 regression coverage remains to be added; CI pending.
+
+ProcessingHttpTest exercises the new route with a real Javalin HTTP server
+and simulated storage/authentication: missing/invalid credentials, foreign
+ tenant, missing permission, authorization before UUID parsing/storage access,
+response projection, pagination, no-store and deletion visibility. Real JWT
+and PostgreSQL composition coverage for the new route remain open. CI pending.
