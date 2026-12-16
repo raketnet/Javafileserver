@@ -2,6 +2,7 @@ package dk.dc.riddler.parser.protocol;
 
 import com.fasterxml.jackson.core.*;
 import java.io.IOException;
+import java.io.StringWriter;
 import java.nio.charset.StandardCharsets;
 
 /** Strict, bounded response schema; never interprets extracted text as instructions. */
@@ -18,6 +19,18 @@ public record ParserResponse(String detectedMimeType,String text,boolean truncat
                 ||!StandardCharsets.UTF_8.newEncoder().canEncode(detectedMimeType)
                 ||!StandardCharsets.UTF_8.newEncoder().canEncode(text))
             throw new IllegalArgumentException("Invalid parser response");
+    }
+
+    public String toJson()throws IOException{
+        var json=new StringWriter();
+        try(var generator=JSON.createGenerator(json)){
+            generator.writeStartObject();
+            generator.writeStringField("detectedMimeType",detectedMimeType);
+            generator.writeStringField("text",text);
+            generator.writeBooleanField("truncated",truncated);
+            generator.writeEndObject();
+        }
+        return json.toString();
     }
 
     public static ParserResponse parse(String json)throws IOException{

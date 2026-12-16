@@ -285,3 +285,12 @@ The independent `parser` CI job builds the parser reactor and exercises the
 standalone JAR through RDP1 with `scripts/smoke-test-parser.py`. The full build
 and its Docker-dependent integration tests remain unchanged and required for
 merge. Parser smoke verification is not a substitute for OS containment.
+
+### Resource and protocol review
+
+CI #190 parser job passed including packaged JAR smoke testing. Full build
+remains blocked by Docker image authentication. Exact-size request encoding
+and decoding eliminate full-document buffer copies. The adapter now reserves
+one per-instance slot before staging input; aggregate budgets across instances
+and staging cancellation remain unresolved. Response serialization belongs to
+the protocol module. These changes do not constitute OS isolation.

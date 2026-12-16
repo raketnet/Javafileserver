@@ -10,10 +10,12 @@ import java.io.*;
 import java.time.Instant;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.Semaphore;
 
 /** Experimental adapter; not registered for server use or qualified as an OS sandbox. */
 public final class IsolatedTikaProcessor implements ContentProcessor {
     private final Exchange exchange;
+    private final Semaphore slot=new Semaphore(1);
 
     @FunctionalInterface
     interface Exchange {
@@ -30,14 +32,20 @@ public final class IsolatedTikaProcessor implements ContentProcessor {
 
     @Override public ProcessingResult process(ProcessingJobId job,FileRecord file,InputStream content)
             throws IOException {
+        if(!slot.tryAcquire())throw new IOException("Parser adapter already busy");
+        try{return processInSlot(job,file,content);}
+        finally{slot.release();}
+    }
+
+    private ProcessingResult processInSlot(ProcessingJobId job,FileRecord file,InputStream content)
+            throws IOException {
+        if(Thread.currentThread().isInterrupted())throw new InterruptedIOException("Parser interrupted");
         if(!job.fileId().equals(file.id()))throw new IOException("Invalid processing content");
         ParserProtocol.validateLength(file.size(),ParserProtocol.MAX_INPUT);
         // Synchronous bounded staging: caller retains stream ownership.
         // Staging is outside the process deadline and requires separate qualification.
-        var request=new ByteArrayOutputStream((int)file.size()+12);
-        ParserProtocol.writeRequest(request,content,file.size());
-        byte[] response=exchange.execute(request.toByteArray());
-        if(response==null||response.length>ParserProtocol.MAX_RESPONSE+8)
+        byte[] response=exchange.execute(ParserProtocol.encodeRequest(content,file.size()));
+        if(response==null||response.length>ParserProtocol.MAX_RESPONSE+ParserProtocol.RESPONSE_HEADER_SIZE)
             throw new IOException("Invalid parser response frame");
         var parsed=ParserResponse.parse(ParserProtocol.readResponse(new ByteArrayInputStream(response)));
         return new ProcessingResult(job,"RDP1/Tika 4.3.0",Instant.now(),

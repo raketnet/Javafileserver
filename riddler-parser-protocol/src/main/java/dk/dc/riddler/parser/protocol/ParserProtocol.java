@@ -9,12 +9,37 @@ import java.nio.charset.StandardCharsets;
 public final class ParserProtocol {
     public static final int MAX_INPUT=25*1024*1024;
     public static final int MAX_RESPONSE=32*1024;
+    public static final int REQUEST_HEADER_SIZE=12;
+    public static final int RESPONSE_HEADER_SIZE=8;
     private static final int MAGIC=0x52445031;
 
     private ParserProtocol(){}
 
     public static void validateLength(long length,long maximum)throws IOException{
         if(length<0||length>maximum)throw new IOException("Invalid frame length");
+    }
+
+    /** Allocate exactly one bounded frame; never close caller-owned content. */
+    public static byte[] encodeRequest(InputStream content,long length)throws IOException{
+        validateLength(length,MAX_INPUT);
+        byte[] frame=new byte[(int)length+REQUEST_HEADER_SIZE];
+        ByteBuffer.wrap(frame).putInt(MAGIC).putLong(length);
+        var in=new DataInputStream(content);
+        in.readFully(frame,REQUEST_HEADER_SIZE,(int)length);
+        requireEof(in);
+        return frame;
+    }
+
+    /** Read one complete frame without duplicating the document buffer. */
+    public static byte[] decodeRequest(InputStream source)throws IOException{
+        var in=new DataInputStream(source);
+        requireMagic(in);
+        long length=in.readLong();
+        validateLength(length,MAX_INPUT);
+        byte[] content=new byte[(int)length];
+        in.readFully(content);
+        requireEof(in);
+        return content;
     }
 
     public static void writeRequest(OutputStream target,InputStream content,long length)throws IOException{

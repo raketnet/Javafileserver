@@ -3,14 +3,12 @@ package dk.dc.riddler.parser.runtime;
 import dk.dc.riddler.parser.protocol.ParserProtocol;
 import dk.dc.riddler.parser.protocol.ParserResponse;
 
-import com.fasterxml.jackson.core.JsonFactory;
 import org.apache.tika.io.TikaInputStream;
 import org.apache.tika.metadata.Metadata;
 import org.apache.tika.mime.MimeTypes;
 import org.apache.tika.parser.ParseContext;
 import java.io.*;
 import java.nio.charset.*;
-import java.nio.ByteBuffer;
 
 /** Experimental child entry point. Only UTF-8 plain text extraction is supported. */
 public final class ParserChildMain {
@@ -27,9 +25,7 @@ public final class ParserChildMain {
     }
 
     static void run(InputStream input,OutputStream output)throws IOException{
-        var content=new ByteArrayOutputStream();
-        ParserProtocol.readRequest(input,content);
-        byte[] bytes=content.toByteArray();
+        byte[] bytes=ParserProtocol.decodeRequest(input);
         String mime;
         try(var sample=TikaInputStream.get(bytes)){
             mime=MimeTypes.getDefaultMimeTypes().detect(sample,new Metadata(),new ParseContext()).toString();
@@ -54,14 +50,6 @@ public final class ParserChildMain {
             truncated=true;
         }
         var result=new ParserResponse(mime,text.toString(),truncated);
-        var json=new StringWriter();
-        try(var generator=new JsonFactory().createGenerator(json)){
-            generator.writeStartObject();
-            generator.writeStringField("detectedMimeType",result.detectedMimeType());
-            generator.writeStringField("text",result.text());
-            generator.writeBooleanField("truncated",result.truncated());
-            generator.writeEndObject();
-        }
-        ParserProtocol.writeResponse(output,json.toString());
+        ParserProtocol.writeResponse(output,result.toJson());
     }
 }
