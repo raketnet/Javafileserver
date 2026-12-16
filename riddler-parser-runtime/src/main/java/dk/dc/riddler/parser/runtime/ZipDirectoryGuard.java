@@ -4,7 +4,7 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.Arrays;
-import java.util.HashSet;
+import java.util.TreeMap;
 
 /** Conservative structural checks for ordinary single-disk, non-ZIP64 archives. */
 final class ZipDirectoryGuard {
@@ -22,7 +22,7 @@ final class ZipDirectoryGuard {
         if(u16(b,end+4)!=0||u16(b,end+6)!=0||u16(b,end+8)!=count
                 ||count==0||count>maxEntries||count==65535||offset+size!=end)throw invalid();
         int p=(int)offset;
-        var localOffsets=new HashSet<Integer>();
+        var ranges=new TreeMap<Integer,Long>();
         for(int i=0;i<count;i++){
             if(p>end-46||b.getInt(p)!=0x02014b50)throw invalid();
             int flags=u16(b,p+8),method=u16(b,p+10),name=u16(b,p+28);
@@ -30,7 +30,7 @@ final class ZipDirectoryGuard {
             long next=(long)p+46+name+u16(b,p+30)+u16(b,p+32);
             if(next>end||local>offset-30||u16(b,p+34)!=0||name==0
                     ||compressed==0xffffffffL||expanded==0xffffffffL||(flags&1)!=0
-                    ||(method!=0&&method!=8)||!localOffsets.add((int)local))throw invalid();
+                    ||(method!=0&&method!=8)||ranges.containsKey((int)local))throw invalid();
             int l=(int)local;
             if(b.getInt(l)!=0x04034b50||u16(b,l+6)!=flags||u16(b,l+8)!=method
                     ||u16(b,l+26)!=name)throw invalid();
@@ -39,9 +39,30 @@ final class ZipDirectoryGuard {
                 throw invalid();
             if((flags&8)==0&&(u32(b,l+14)!=u32(b,p+16)
                     ||u32(b,l+18)!=compressed||u32(b,l+22)!=expanded))throw invalid();
+            long rangeEnd=data+compressed;
+            if((flags&8)!=0){
+                // Support both ordinary signed and unsigned 32-bit descriptors.
+                int descriptor=(int)rangeEnd;
+                if(rangeEnd+12>offset)throw invalid();
+                if(b.getInt(descriptor)==0x08074b50){
+                    descriptor+=4;
+                    if((long)descriptor+12>offset)throw invalid();
+                }
+                if(u32(b,descriptor)!=u32(b,p+16)
+                        ||u32(b,descriptor+4)!=compressed
+                        ||u32(b,descriptor+8)!=expanded)throw invalid();
+                rangeEnd=(long)descriptor+12;
+            }
+            ranges.put(l,rangeEnd);
             p=(int)next;
         }
         if(p!=end)throw invalid();
+        long expected=0;
+        for(var range:ranges.entrySet()){
+            if(range.getKey()!=expected)throw invalid();
+            expected=range.getValue();
+        }
+        if(expected!=offset)throw invalid();
         return count;
     }
 

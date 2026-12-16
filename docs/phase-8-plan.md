@@ -413,3 +413,11 @@ expansion guard checks the directory count. Tests cover mismatches and missing
 directories. This is partial structural validation: descriptor consistency,
 complete entry-range equivalence and parser differentials require further
 qualification. CI pending.
+
+Parser CI #206 passed the initial ZIP directory guard. The follow-up
+checks 32-bit data descriptors against central-directory CRC and sizes,
+and requires contiguous, non-overlapping local-entry ranges from offset zero
+to the central directory. Tests cover descriptor mismatch and unreferenced
+bytes. The policy deliberately rejects padded archives and ambiguous signed
+versus unsigned descriptors. Parser differential and resource qualification
+remain necessary. CI pending.

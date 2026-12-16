@@ -38,6 +38,24 @@ class ZipDirectoryGuardTest {
         assertThrows(IOException.class,()->ZipExpansionGuard.validate(bytes));
     }
 
+    @Test void rejectsDescriptorMismatch()throws IOException{
+        byte[] bytes=archive();
+        int descriptor=directory(bytes)-16;
+        bytes[descriptor+4]^=1;
+        assertThrows(IOException.class,()->ZipExpansionGuard.validate(bytes));
+    }
+
+    @Test void rejectsUnreferencedBytesBeforeDirectory()throws IOException{
+        byte[] bytes=archive();
+        int central=directory(bytes);
+        byte[] changed=new byte[bytes.length+1];
+        System.arraycopy(bytes,0,changed,0,central);
+        System.arraycopy(bytes,central,changed,central+1,bytes.length-central);
+        java.nio.ByteBuffer.wrap(changed).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+                .putInt(changed.length-22+16,central+1);
+        assertThrows(IOException.class,()->ZipExpansionGuard.validate(changed));
+    }
+
     @Test void rejectsMissingDirectory()throws IOException{
         byte[] bytes=archive();
         byte[] truncated=java.util.Arrays.copyOf(bytes,directory(bytes));
