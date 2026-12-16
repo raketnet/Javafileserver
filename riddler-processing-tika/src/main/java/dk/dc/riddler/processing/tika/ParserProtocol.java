@@ -1,0 +1,87 @@
+package dk.dc.riddler.processing.tika;
+
+import java.io.*;
+import java.nio.ByteBuffer;
+import java.nio.charset.CodingErrorAction;
+import java.nio.charset.StandardCharsets;
+
+/** RDP1 framing. Streams remain owned by the caller; deadlines belong to the supervisor. */
+final class ParserProtocol {
+    static final int MAX_INPUT=25*1024*1024;
+    static final int MAX_RESPONSE=32*1024;
+    private static final int MAGIC=0x52445031;
+
+    private ParserProtocol(){}
+
+    static void validateLength(long length,long maximum)throws IOException{
+        if(length<0||length>maximum)throw new IOException("Invalid frame length");
+    }
+
+    static void writeRequest(OutputStream target,InputStream content,long length)throws IOException{
+        validateLength(length,MAX_INPUT);
+        var out=new DataOutputStream(target);
+        out.writeInt(MAGIC);
+        out.writeLong(length);
+        copyExact(content,out,length);
+        requireEof(content);
+        out.flush();
+    }
+
+    static void readRequest(InputStream source,OutputStream target)throws IOException{
+        var in=new DataInputStream(source);
+        requireMagic(in);
+        long length=in.readLong();
+        validateLength(length,MAX_INPUT);
+        copyExact(in,target,length);
+        requireEof(in);
+    }
+
+    static void writeResponse(OutputStream target,String json)throws IOException{
+        if(json.length()>MAX_RESPONSE)throw new IOException("Invalid frame length");
+        var encoded=StandardCharsets.UTF_8.newEncoder()
+                .onMalformedInput(CodingErrorAction.REPORT)
+                .onUnmappableCharacter(CodingErrorAction.REPORT)
+                .encode(java.nio.CharBuffer.wrap(json));
+        validateLength(encoded.remaining(),MAX_RESPONSE);
+        var out=new DataOutputStream(target);
+        out.writeInt(MAGIC);
+        out.writeInt(encoded.remaining());
+        byte[] bytes=new byte[encoded.remaining()];
+        encoded.get(bytes);
+        out.write(bytes);
+        out.flush();
+    }
+
+    static String readResponse(InputStream source)throws IOException{
+        var in=new DataInputStream(source);
+        requireMagic(in);
+        int length=in.readInt();
+        validateLength(length,MAX_RESPONSE);
+        byte[] bytes=new byte[length];
+        in.readFully(bytes);
+        requireEof(in);
+        return StandardCharsets.UTF_8.newDecoder()
+                .onMalformedInput(CodingErrorAction.REPORT)
+                .onUnmappableCharacter(CodingErrorAction.REPORT)
+                .decode(ByteBuffer.wrap(bytes)).toString();
+    }
+
+    private static void requireMagic(DataInputStream in)throws IOException{
+        if(in.readInt()!=MAGIC)throw new IOException("Invalid frame header");
+    }
+
+    private static void requireEof(InputStream in)throws IOException{
+        if(in.read()!=-1)throw new IOException("Trailing frame data");
+    }
+
+    private static void copyExact(InputStream in,OutputStream out,long remaining)throws IOException{
+        byte[] buffer=new byte[8192];
+        while(remaining>0){
+            int count=in.read(buffer,0,(int)Math.min(buffer.length,remaining));
+            if(count<0)throw new EOFException("Truncated frame");
+            if(count==0)throw new IOException("Input made no progress");
+            out.write(buffer,0,count);
+            remaining-=count;
+        }
+    }
+}
