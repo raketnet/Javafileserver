@@ -60,3 +60,10 @@ SystemdProcessSandbox separates unit cleanup from transport cleanup. Its
 UnitController must stop and verify the exact execution cgroup independently
 of the transport state. A successful controller return is currently trusted;
 real systemd verification and bounded controller execution remain open.
+
+CgroupUnitController now checks the cgroup v2 populated flag after a trusted
+stop action, within a shared cleanup deadline. Missing status is failure,
+including a group removed before verification. A successful empty snapshot
+is meaningful only if the stop action guarantees the exact unit identity and
+prevents repopulation. The current tests simulate the kernel status file;
+real systemd lifecycle and cgroup retention are not yet qualified.

@@ -469,3 +469,13 @@ success. Failed verification is propagated. Tests use simulated controllers
 and processes; no real systemd controller, execution identity attestation or
 OS containment is implemented. Controller deadlines remain contractual.
 CI pending.
+
+Parser CI #213 passed simulated sandbox lifecycle tests. CgroupUnitController
+adds bounded cgroup.events reads and polls populated until zero within the
+remaining cleanup budget. Missing, malformed and duplicate populated status
+fail closed. The stop action remains deployment-owned and must authenticate
+unit identity, prevent repopulation and retain the cgroup until verification.
+The tests use ordinary temporary files, not a real cgroup. Synchronous kernel
+reads and stop-action deadlines are not forcibly bounded by this adapter.
+Concrete privileged launcher, identity verification and real Linux qualification
+remain open. CI pending.
