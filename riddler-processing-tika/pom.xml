@@ -8,6 +8,10 @@
     <artifactId>riddler-processing-tika</artifactId>
     <dependencies>
         <dependency>
+            <groupId>com.fasterxml.jackson.core</groupId>
+            <artifactId>jackson-core</artifactId>
+        </dependency>
+        <dependency>
             <groupId>dk.dc.riddler</groupId>
             <artifactId>riddler-spi</artifactId>
             <version>${project.version}</version>
