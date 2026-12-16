@@ -1,0 +1,67 @@
+package dk.dc.riddler.processing.tika;
+
+import dk.dc.riddler.core.FileRecord;
+import dk.dc.riddler.core.cas.TenantId;
+import dk.dc.riddler.core.processing.*;
+import dk.dc.riddler.processing.process.ProcessSupervisor;
+import java.io.*;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Arrays;
+import java.util.List;
+import java.util.UUID;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import static org.junit.jupiter.api.Assertions.*;
+
+class IsolatedTikaProcessTest {
+    @TempDir Path directory;
+
+    private IsolatedTikaProcessor processor(){
+        String executable=System.getProperty("os.name").startsWith("Windows")?"java.exe":"java";
+        String java=Path.of(System.getProperty("java.home"),"bin",executable).toString();
+        String classpath=System.getProperty("surefire.test.class.path",System.getProperty("java.class.path"));
+        String separator=System.getProperty("path.separator");
+        classpath=Arrays.stream(classpath.split(Pattern.quote(separator),-1))
+                .map(entry->Path.of(entry).toAbsolutePath().normalize().toString())
+                .collect(Collectors.joining(separator));
+        var supervisor=new ProcessSupervisor(List.of(java,"-Xmx128m","-cp",classpath,
+                ParserChildMain.class.getName()),directory.toAbsolutePath(),
+                Duration.ofSeconds(30),ParserProtocol.MAX_INPUT+12,ParserProtocol.MAX_RESPONSE+8);
+        return new IsolatedTikaProcessor(supervisor);
+    }
+
+    private ProcessingResult extract(IsolatedTikaProcessor processor,String content)throws IOException{
+        byte[] bytes=content.getBytes(StandardCharsets.UTF_8);
+        UUID id=UUID.randomUUID();
+        var job=new ProcessingJobId(new TenantId(UUID.randomUUID()),id,"tika","v1");
+        var file=new FileRecord(id,"misleading.pdf","application/pdf",bytes.length,"",Instant.now());
+        var result=processor.process(job,file,new ByteArrayInputStream(bytes));
+        assertEquals(job,result.jobId());
+        assertEquals(ProcessingResult.Verdict.NOT_APPLICABLE,result.verdict());
+        return result;
+    }
+
+    @Test void extractsAndTruncatesThroughRealChildProcess()throws IOException{
+        try(var processor=processor()){
+            var result=extract(processor,"Hello world\n");
+            assertEquals("text/plain",result.attributes().get("detectedMimeType"));
+            assertEquals("Hello world\n",result.attributes().get("text"));
+            assertEquals("false",result.attributes().get("truncated"));
+            result=extract(processor,"hello ".repeat(1000));
+            assertEquals(4096,result.attributes().get("text").length());
+            assertEquals("true",result.attributes().get("truncated"));
+        }
+    }
+
+    @Test void rejectsUnsupportedContentAndRecovers()throws IOException{
+        try(var processor=processor()){
+            assertThrows(IOException.class,()->extract(processor,"%PDF-1.7\n"));
+            assertEquals("Hello world\n",extract(processor,"Hello world\n").attributes().get("text"));
+        }
+    }
+}
