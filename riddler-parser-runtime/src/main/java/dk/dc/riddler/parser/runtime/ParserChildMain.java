@@ -12,7 +12,7 @@ import java.util.List;
 
 /** Experimental child entry point. Supports explicitly selected document formats. */
 public final class ParserChildMain {
-    private static final List<DocumentExtractor> EXTRACTORS=List.of(new PlainTextExtractor(),new PdfExtractor(),new DocxExtractor());
+    private static final List<DocumentExtractor> EXTRACTORS=List.of(new PlainTextExtractor(),new PdfExtractor(),new DocxExtractor(),new XlsxExtractor());
 
     private ParserChildMain(){}
 

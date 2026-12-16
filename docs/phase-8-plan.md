@@ -349,3 +349,14 @@ ambiguous packages and ordinary ZIPs, and routes through the extractor registry.
 XLSX/PPTX extraction is not yet implemented. Package detection currently opens
 the package separately from extraction; optimizing this and qualifying package
 relationships and aggregate expansion remain follow-up work. CI pending.
+
+### Experimental XLSX extraction
+
+Parser CI #198 passed OOXML routing. XlsxExtractor reads stored string,
+numeric and Boolean values, including cached formula results without formula
+evaluation. It accepts at most 100 sheets, visits at most 10000 cells and
+retains at most the protocol text limit. Tests cover routing, cached values,
+truncation and rejection of other packages. POI builds a workbook model before
+iteration; these bounds do not cap its internal allocation. No external link
+resolution or formula evaluation is requested. Packaged smoke testing, OS
+containment and resource qualification remain outstanding. CI pending.
