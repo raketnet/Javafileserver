@@ -1,6 +1,6 @@
 # ADR 0006 — Resource server identity and authorization
 
-Status: proposed for phase 7; implementation and qualification pending.
+Status: implemented for experimental single-tenant HTTP resource server; CI #127 passed. Final dependency rescan and merge review pending; not production qualification.
 
 ## Context
 

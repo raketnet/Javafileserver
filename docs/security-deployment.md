@@ -45,8 +45,8 @@ file IDs, filenames, URLs, request headers or exception contents are logged
 by this component. GRANTED means permission granted, not successful storage
 operation. Logging failures cannot grant access or change a decision.
 This is diagnostic security telemetry, not a durable compliance audit trail;
-actor attribution, retention, integrity, rate limiting and log-flood protection
-remain operational gates. Proxy and generic exception logging need separate
+actor attribution, retention and integrity remain operational gates. Diagnostic
+log rate limits are described below. Proxy and generic exception logging need separate
 review. HTTP regression asserts outcome counts; CI #121 passed.
 
 ## Authentication admission
@@ -89,7 +89,7 @@ This deliberately trades diagnostic detail for reduced disclosure of input,
 credentials and backend details. Other component logs, proxy logging, generic
 error log flooding and production incident diagnostics remain review items.
 Regression tests cover attacker-controlled exception messages and 500 responses.
-CI pending.
+CI #127 passed.
 
 ## Real local TLS/JWKS qualification
 
@@ -100,5 +100,5 @@ and hostname mismatch, rotation over HTTPS, redirect refusal, oversized response
 cancellation, stalled response timeout and failure after cache expiry. A package-local
 SSLContext constructor supports test trust without changing public startup or
 JVM-wide trust settings. Production continues to use normal JVM TLS trust.
-CI pending; this local protocol test does not qualify a deployed identity provider,
+CI #127 passed; this local protocol test does not qualify a deployed identity provider,
 reverse proxy, or full production security posture.

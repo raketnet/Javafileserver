@@ -5,6 +5,8 @@ on:
     paths:
       - '.github/workflows/dependency-review.yml'
       - '**/pom.xml'
+      - 'riddler-security-jwt/src/**'
+      - 'riddler-server/src/**'
   workflow_dispatch:
 permissions:
   contents: read

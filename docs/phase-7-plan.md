@@ -24,3 +24,10 @@ only until tenant isolation is designed and verified for them.
 
 No security certification is implied. Existing CAS-S3 single-host and container
 qualification limits remain. See [ADR 0006](adr/0006-resource-server-security.md).
+
+## Exit status
+
+Steps 7.1–7.7 implemented within experimental scope. CI #127 passed full
+regression including local TLS/JWKS, signed JWT/CAS, authorization rejection,
+HTTP error disclosure and 15 architecture rules. Final dependency rescan and
+branch review remain pending. See [final review](phase-7-review.md).
