@@ -212,3 +212,15 @@ with NOT_APPLICABLE verdict. Prefix detection is advisory, not complete file
 validation; it may miss container-specific types. Unit tests cover PDF magic,
 read budget, ownership and truncation. CI pending. No provider registration,
 server packaging, document parsing or production isolation is introduced yet.
+
+## Tika SPI registration
+
+CI #154 passed bounded MIME detection and unit tests. TikaProcessorProvider
+registers the trusted `tika` factory through ServiceLoader in the isolated
+module. Discovery does not enable execution. The initial fixed-budget processor
+accepts no plugin-specific settings; unexpected keys are rejected at processor
+open without echoing values. The existing registry enforces exact configuration
+revision and explicit enablement, and each open returns a separate instance.
+Tests cover these contracts. Configuration rejection occurs at open, not at
+registry construction; startup validation remains a follow-up. No server
+packaging or untrusted document extraction is enabled. CI pending.
