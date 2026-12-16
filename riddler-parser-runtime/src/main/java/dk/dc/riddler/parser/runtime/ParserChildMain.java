@@ -32,16 +32,10 @@ public final class ParserChildMain {
         try(var sample=TikaInputStream.get(bytes)){
             mime=MimeTypes.getDefaultMimeTypes().detect(sample,new Metadata(),new ParseContext()).toString();
         }
-        // Core MIME detection may report ZIP for OOXML. Inspect package type only
-        // inside the dedicated parser process using the bounded POI extractor.
-        if("application/zip".equals(mime)||"application/x-tika-ooxml".equals(mime)){
-            var result=new DocxExtractor().extract(DocxExtractor.MIME,bytes);
-            ParserProtocol.writeResponse(output,result.toJson());
-            return;
-        }
-        var extractor=EXTRACTORS.stream().filter(candidate->candidate.supports(mime))
+        String format=OoxmlFormatDetector.candidate(mime)?OoxmlFormatDetector.detect(bytes):mime;
+        var extractor=EXTRACTORS.stream().filter(candidate->candidate.supports(format))
                 .findFirst().orElseThrow(()->new IOException("Unsupported extraction format"));
-        var result=extractor.extract(mime,bytes);
+        var result=extractor.extract(format,bytes);
         ParserProtocol.writeResponse(output,result.toJson());
     }
 }

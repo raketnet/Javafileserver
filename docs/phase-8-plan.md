@@ -342,3 +342,10 @@ OoxmlPackageGuard now configures POI limits and checks package content types
 and VBA part names before constructing the Word document model. Word main
 part is required; a non-Word workbook rejection test was added. This is a
 conservative package check, not exhaustive OOXML security validation.
+
+Parser CI #197 passed the DOCX package guard fix. OoxmlFormatDetector now
+classifies DOCX, XLSX and PPTX by recognized main-part content types, rejects
+ambiguous packages and ordinary ZIPs, and routes through the extractor registry.
+XLSX/PPTX extraction is not yet implemented. Package detection currently opens
+the package separately from extraction; optimizing this and qualifying package
+relationships and aggregate expansion remain follow-up work. CI pending.

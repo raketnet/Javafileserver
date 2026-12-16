@@ -16,18 +16,31 @@ final class OoxmlPackageGuard {
     }
 
     static void validateWord(OPCPackage document)throws IOException{
+        if(!DocxExtractor.MIME.equals(detectFormat(document)))throw new IOException("Unsupported Word package");
+    }
+
+    static String detectFormat(OPCPackage document)throws IOException{
         try{
-            int mainParts=0;
+            String format=null;
             for(var part:document.getParts()){
                 String type=part.getContentType().toLowerCase(Locale.ROOT);
                 String name=part.getPartName().getName().toLowerCase(Locale.ROOT);
                 if(type.contains("macroenabled")||type.contains("vbaproject")
                         ||name.endsWith("/vbaproject.bin"))
                     throw new IOException("Macro-enabled package unsupported");
-                if(type.equals("application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"))
-                    mainParts++;
+                String candidate=switch(type){
+                    case "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml" -> DocxExtractor.MIME;
+                    case "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml" -> "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+                    case "application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml" -> "application/vnd.openxmlformats-officedocument.presentationml.presentation";
+                    default -> null;
+                };
+                if(candidate!=null){
+                    if(format!=null)throw new IOException("Ambiguous OOXML package");
+                    format=candidate;
+                }
             }
-            if(mainParts!=1)throw new IOException("Unsupported Word package");
+            if(format==null)throw new IOException("Unsupported OOXML package");
+            return format;
         }catch(org.apache.poi.openxml4j.exceptions.InvalidFormatException failure){
             throw new IOException("Invalid OOXML package");
         }
