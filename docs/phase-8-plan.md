@@ -142,3 +142,18 @@ active slots; timeout/interruption reports failure, and ownership must remain
 held until a subsequent successful close. No forced thread termination or hard
 execution timeout. Composition integration is still pending. Unit tests cover
 bounded execution, drain timeout, retryable close and transient polling failure.
+
+## CAS runtime composition
+
+Local and remote CAS now accept explicit PROCESSING_PLUGINS=id:revision selections.
+Empty selection leaves processing disabled; discovery rejects unknown providers.
+Per-plugin settings use PROCESSING_PLUGIN_<id>_ prefix, with prefix removed.
+Maximum 32 slots total, one per plugin by default; PROCESSING_MAX_BYTES defaults
+to the upload limit. Fixed initial 1s poll, 5min lease, 10s retry, three attempts,
+30s shutdown drain. The PostgreSQL catalog owns the worker repository connection
+pool. The reader checks tenant and uses the existing CAS download lease. Offline
+migration and initialization do not enqueue or schedule jobs. Server rejects
+processing selection on legacy providers. Shutdown drains processing before
+closing coordinator resources. No real processor providers packaged yet; CI and
+composition integration tests pending. Plugin configuration revision is a trusted
+operator-managed identifier, not an automatic configuration digest.

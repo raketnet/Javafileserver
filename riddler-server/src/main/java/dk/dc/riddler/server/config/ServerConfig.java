@@ -16,6 +16,9 @@ public record ServerConfig(int port, long maxUploadBytes, String storageType,
         Objects.requireNonNull(storageType);
         Objects.requireNonNull(storageConfiguration);
         Objects.requireNonNull(security);
+        if(!storageConfiguration.getOrDefault("PROCESSING_PLUGINS","").isBlank()
+                && !java.util.Set.of("cas","cas-s3").contains(storageType))
+            throw new IllegalArgumentException("Processing requires CAS or CAS-S3");
         if(!security.development()) {
             if(!java.util.Set.of("cas","cas-s3").contains(storageType))
                 throw new IllegalArgumentException("JWT mode requires CAS or CAS-S3");
@@ -29,6 +32,7 @@ public record ServerConfig(int port, long maxUploadBytes, String storageType,
         long max = Long.parseLong(value(env, "MAX_UPLOAD_BYTES",
                 Long.toString(UploadPolicy.DEFAULT_MAX_BYTES)));
         var values = new HashMap<String, String>();
+        env.forEach((key,val)->{if(key.startsWith("PROCESSING_")) values.put(key,val);});
         values.put("CAS_METRICS_PORT",value(env,"CAS_METRICS_PORT","0"));
         values.put("CAS_MAX_CONCURRENT_UPLOADS",value(env,"CAS_MAX_CONCURRENT_UPLOADS","32"));
         values.put("CAS_UPLOAD_BYTE_BUDGET",value(env,"CAS_UPLOAD_BYTE_BUDGET",

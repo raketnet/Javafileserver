@@ -52,28 +52,28 @@ public final class CasS3StorageProvider implements StorageProvider {
 
     @Override public FileStorage open(StorageConfiguration configuration) throws IOException {
         var s=Settings.read(configuration);
-        return CasRuntime.open(configuration,s.cas().interval(),s.cas().batch(),telemetry->open(s,telemetry));
+        return CasRuntime.open(configuration,s.cas().interval(),s.cas().batch(),telemetry->open(s,telemetry,ProcessingRuntime.read(configuration,s.cas().maxBytes())));
     }
 
     /** Exclusive offline copy; normal startup resumes recurring reconciliation. */
     static DeduplicationCoordinator openOffline(StorageConfiguration configuration) throws IOException {
-        return open(Settings.read(configuration),CasTelemetry.NONE).coordinator();
+        return open(Settings.read(configuration),CasTelemetry.NONE,ProcessingRuntime.disabled()).coordinator();
     }
 
-    private static CasRuntime.Opened open(Settings s,CasTelemetry telemetry) throws IOException {
+    private static CasRuntime.Opened open(Settings s,CasTelemetry telemetry,ProcessingRuntime processing) throws IOException {
         var c=s.cas();
         var owner=FilesystemStorageOwnership.acquire(c.root());
         PostgresSharedContentRepository repo=null;
         S3BlobStore blobs=null;
         try {
             UUID id=FilesystemCasNamespace.read(c.root().resolve("remote-binding"));
-            repo=new PostgresSharedContentRepository(c.url(),c.user(),c.password(),telemetry);
+            repo=new PostgresSharedContentRepository(c.url(),c.user(),c.password(),telemetry,processing.policy());
             c.namespace().verify(id,c.tenant());
             blobs=s.backend().open(id,c.root().resolve("stage"),c.maxBytes(),c.maxConcurrent(),owner);
             var sweep=new RemoteReconciliation(c.tenant(),repo,blobs,owner);
             var coordinator=DeduplicationCoordinator.recoverAndOpen(c.tenant(),repo,blobs,owner,
                     c.maxBytes(),c.maxConcurrent(),c.byteBudget(),telemetry);
-            return new CasRuntime.Opened(coordinator,sweep::batch,s.interval(),s.batch());
+            return new CasRuntime.Opened(coordinator,sweep::batch,s.interval(),s.batch(),processing.scheduler(c.tenant(),repo,coordinator));
         } catch(IOException | RuntimeException | Error failure) {
             close(blobs,failure); close(repo,failure); close(owner,failure);
             throw failure;

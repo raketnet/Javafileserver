@@ -51,26 +51,27 @@ public final class CasStorageProvider implements StorageProvider {
     @Override public FileStorage open(StorageConfiguration configuration) throws IOException {
         var s=Settings.read(configuration);
         return CasRuntime.open(configuration,s.interval(),s.batch(),
-                telemetry->new CasRuntime.Opened(openOffline(configuration,telemetry)));
+                telemetry->open(configuration,telemetry,ProcessingRuntime.read(configuration,s.maxBytes())));
     }
 
     /** Exclusive offline access without a maintenance worker. */
     static DeduplicationCoordinator openOffline(StorageConfiguration configuration) throws IOException {
-        return openOffline(configuration,CasTelemetry.NONE);
+        return open(configuration,CasTelemetry.NONE,ProcessingRuntime.disabled()).coordinator();
     }
 
-    private static DeduplicationCoordinator openOffline(StorageConfiguration configuration,CasTelemetry telemetry) throws IOException {
+    private static CasRuntime.Opened open(StorageConfiguration configuration,CasTelemetry telemetry,ProcessingRuntime processing) throws IOException {
         var s = Settings.read(configuration);
         var owner = FilesystemStorageOwnership.acquire(s.root());
         PostgresSharedContentRepository repo = null;
         FilesystemBlobStore blobs = null;
         try {
             UUID id = FilesystemCasNamespace.read(s.root());
-            repo = new PostgresSharedContentRepository(s.url(),s.user(),s.password(),telemetry);
+            repo = new PostgresSharedContentRepository(s.url(),s.user(),s.password(),telemetry,processing.policy());
             s.namespace().verify(id,s.tenant());
             blobs = new FilesystemBlobStore(s.root(),s.maxBytes());
             blobs.recoverStaging();
-            return DeduplicationCoordinator.recoverAndOpen(s.tenant(),repo,blobs,owner,s.maxBytes(),s.maxConcurrent(),s.byteBudget(),telemetry);
+            var coordinator=DeduplicationCoordinator.recoverAndOpen(s.tenant(),repo,blobs,owner,s.maxBytes(),s.maxConcurrent(),s.byteBudget(),telemetry);
+            return new CasRuntime.Opened(coordinator,null,null,0,processing.scheduler(s.tenant(),repo,coordinator));
         } catch (IOException | RuntimeException | Error failure) {
             close(blobs,failure); close(repo,failure); close(owner,failure);
             throw failure;

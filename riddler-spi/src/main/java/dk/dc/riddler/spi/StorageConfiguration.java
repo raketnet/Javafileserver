@@ -23,6 +23,16 @@ public final class StorageConfiguration {
         return values.getOrDefault(key, fallback);
     }
 
+    /** Trusted provider-specific settings, with the supplied prefix removed. */
+    public Map<String,String> prefixed(String prefix) {
+        if(prefix==null || prefix.isEmpty()) throw new IllegalArgumentException("Invalid prefix");
+        var result=new java.util.HashMap<String,String>();
+        values.forEach((key,value)->{
+            if(key.startsWith(prefix)) result.put(key.substring(prefix.length()),value);
+        });
+        return Map.copyOf(result);
+    }
+
     @Override
     public String toString() {
         return "StorageConfiguration[redacted]";

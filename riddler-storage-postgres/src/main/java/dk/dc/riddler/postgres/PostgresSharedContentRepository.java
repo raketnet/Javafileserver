@@ -58,6 +58,11 @@ public final class PostgresSharedContentRepository implements SharedContentRepos
         }
     }
 
+    /** Borrowed worker port; valid only while this catalog remains open. */
+    public ProcessingJobRepository processingJobs() {
+        return new PostgresProcessingJobRepository(pool);
+    }
+
     @FunctionalInterface private interface Work<T> {
         T run(Connection c) throws SQLException, IOException;
     }
