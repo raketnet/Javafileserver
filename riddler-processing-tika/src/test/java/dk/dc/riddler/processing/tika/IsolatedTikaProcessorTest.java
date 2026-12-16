@@ -9,6 +9,9 @@ import dk.dc.riddler.core.processing.*;
 import java.io.*;
 import java.time.Instant;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -42,6 +45,40 @@ class IsolatedTikaProcessorTest {
         assertEquals("hello",result.attributes().get("text"));
         assertEquals("false",result.attributes().get("truncated"));
         assertEquals(ProcessingResult.Verdict.NOT_APPLICABLE,result.verdict());
+    }
+
+    @Test void rejectsContentionBeforeReadingInputAndReleasesSlot()throws Exception{
+        var entered=new CountDownLatch(1);
+        var release=new CountDownLatch(1);
+        var failure=new AtomicReference<Throwable>();
+        var adapter=new IsolatedTikaProcessor(request->{
+            entered.countDown();
+            try{
+                if(!release.await(10,TimeUnit.SECONDS))throw new IOException("Test deadline");
+            }catch(InterruptedException e){
+                Thread.currentThread().interrupt();
+                throw new InterruptedIOException("Test interrupted");
+            }
+            return response(new ParserResponse("text/plain","hello",false).toJson());
+        });
+        Thread caller=Thread.ofPlatform().daemon().start(()->{
+            try{adapter.process(job,file(0),InputStream.nullInputStream());}
+            catch(Throwable error){failure.set(error);}
+        });
+        try{
+            assertTrue(entered.await(5,TimeUnit.SECONDS));
+            var unread=new InputStream(){
+                @Override public int read(){throw new AssertionError("Unexpected input read");}
+            };
+            var error=assertThrows(IOException.class,()->adapter.process(job,file(1),unread));
+            assertEquals("Parser adapter already busy",error.getMessage());
+        }finally{
+            release.countDown();
+            caller.join(5000);
+        }
+        assertFalse(caller.isAlive());
+        assertNull(failure.get());
+        assertEquals("hello",adapter.process(job,file(0),InputStream.nullInputStream()).attributes().get("text"));
     }
 
     @Test void rejectsInvalidInputBeforeLaunching(){

@@ -294,3 +294,9 @@ and decoding eliminate full-document buffer copies. The adapter now reserves
 one per-instance slot before staging input; aggregate budgets across instances
 and staging cancellation remain unresolved. Response serialization belongs to
 the protocol module. These changes do not constitute OS isolation.
+
+Format-specific extraction is now behind the internal DocumentExtractor contract.
+PlainTextExtractor preserves strict UTF-8 validation and bounded output; the child
+entry point owns framing, MIME detection and extractor selection. A contention
+regression test checks rejection before input reads and slot reuse. The resource
+budget is still per adapter, not global. CI verification pending.

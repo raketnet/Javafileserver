@@ -8,10 +8,12 @@ import org.apache.tika.metadata.Metadata;
 import org.apache.tika.mime.MimeTypes;
 import org.apache.tika.parser.ParseContext;
 import java.io.*;
-import java.nio.charset.*;
+import java.util.List;
 
 /** Experimental child entry point. Only UTF-8 plain text extraction is supported. */
 public final class ParserChildMain {
+    private static final List<DocumentExtractor> EXTRACTORS=List.of(new PlainTextExtractor());
+
     private ParserChildMain(){}
 
     public static void main(String[] args){
@@ -30,26 +32,9 @@ public final class ParserChildMain {
         try(var sample=TikaInputStream.get(bytes)){
             mime=MimeTypes.getDefaultMimeTypes().detect(sample,new Metadata(),new ParseContext()).toString();
         }
-        if(!"text/plain".equals(mime))throw new IOException("Unsupported extraction format");
-        var decoder=StandardCharsets.UTF_8.newDecoder()
-                .onMalformedInput(CodingErrorAction.REPORT)
-                .onUnmappableCharacter(CodingErrorAction.REPORT);
-        var text=new StringBuilder(4096);
-        boolean truncated=false;
-        try(var reader=new InputStreamReader(new ByteArrayInputStream(bytes),decoder)){
-            char[] buffer=new char[2048];
-            int count;
-            while((count=reader.read(buffer))!=-1){
-                int accepted=Math.min(count,4096-text.length());
-                text.append(buffer,0,accepted);
-                if(accepted<count)truncated=true;
-            }
-        }
-        if(!text.isEmpty()&&Character.isHighSurrogate(text.charAt(text.length()-1))){
-            text.setLength(text.length()-1);
-            truncated=true;
-        }
-        var result=new ParserResponse(mime,text.toString(),truncated);
+        var extractor=EXTRACTORS.stream().filter(candidate->candidate.supports(mime))
+                .findFirst().orElseThrow(()->new IOException("Unsupported extraction format"));
+        var result=extractor.extract(mime,bytes);
         ParserProtocol.writeResponse(output,result.toJson());
     }
 }
