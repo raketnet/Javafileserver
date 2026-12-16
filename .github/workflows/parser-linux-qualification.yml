@@ -1,0 +1,13 @@
+name: Parser Linux qualification
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  systemd-probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify effective systemd security settings
+        run: sudo python3 scripts/qualify-parser-linux.py

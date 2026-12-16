@@ -67,3 +67,15 @@ including a group removed before verification. A successful empty snapshot
 is meaningful only if the stop action guarantees the exact unit identity and
 prevents repopulation. The current tests simulate the kernel status file;
 real systemd lifecycle and cgroup retention are not yet qualified.
+
+## Initial real-host qualification probe
+
+An administrator-only script, scripts/qualify-parser-linux.py, launches a
+fixed Python probe under a transient systemd profile on a disposable Linux
+host. It checks effective cgroup v2 resource limits, UID, capabilities,
+no-new-privileges, seccomp and selected network/IPC restrictions. A separate
+manual Parser Linux qualification workflow runs the probe. This is not a
+production launcher, does not yet execute the parser, and is not proof of
+read allowlisting, descendant cleanup, timeout or full host IPC isolation.
+The production Riddler account must never receive the privileges used by
+this CI-only qualification script. The workflow has not yet been verified.
