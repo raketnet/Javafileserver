@@ -67,6 +67,21 @@ class ArchitectureTest {
                     "dk.dc.riddler.filesystem..", "dk.dc.riddler.postgres..")
             .should().dependOnClassesThat().resideInAPackage("dk.dc.riddler.s3..");
 
+    @ArchTest static final ArchRule joseImplementationIsIsolated = noClasses()
+            .that().resideOutsideOfPackage("dk.dc.riddler.security.jwt..")
+            .should().dependOnClassesThat().resideInAnyPackage("com.nimbusds..");
+
+    @ArchTest static final ArchRule jwtAdapterIsIndependent = noClasses()
+            .that().resideInAPackage("dk.dc.riddler.security.jwt..")
+            .should().dependOnClassesThat().resideInAnyPackage("dk.dc.riddler.server..",
+                    "dk.dc.riddler.spi..", "dk.dc.riddler.filesystem..",
+                    "dk.dc.riddler.postgres..", "dk.dc.riddler.composed..",
+                    "dk.dc.riddler.s3..", "io.javalin..");
+
+    @ArchTest static final ArchRule onlyServerCompositionUsesJwtAdapter = noClasses()
+            .that().resideOutsideOfPackages("dk.dc.riddler.security.jwt..", "dk.dc.riddler.server.lifecycle..")
+            .should().dependOnClassesThat().resideInAPackage("dk.dc.riddler.security.jwt..");
+
     @ArchTest static final ArchRule noCycles = slices()
             .matching("dk.dc.riddler.(*)..").should().beFreeOfCycles();
 }

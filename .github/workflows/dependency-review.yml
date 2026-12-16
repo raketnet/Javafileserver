@@ -1,7 +1,7 @@
 name: Dependency inventory and vulnerability review
 on:
   push:
-    branches: [phase-6-s3-storage]
+    branches: [master, phase-6-s3-storage, phase-7-security]
     paths:
       - '.github/workflows/dependency-review.yml'
       - '**/pom.xml'

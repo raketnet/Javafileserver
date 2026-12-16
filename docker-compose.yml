@@ -7,7 +7,7 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-riddler}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-local-dev-only}
     ports:
-      - "${POSTGRES_PORT:-5432}:5432"
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     volumes:
       - riddler_pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -30,8 +30,8 @@ services:
       DB_USER: ${POSTGRES_USER:-riddler}
       DB_PASSWORD: ${POSTGRES_PASSWORD:-local-dev-only}
       PORT: 7070
-    ports:
-      - "127.0.0.1:${HTTP_PORT:-7070}:7070"
+    # HTTP listener binds container loopback. Use host-local JVM for HTTP development.
+    # No published HTTP port until a deliberate container networking policy is qualified.
     depends_on:
       postgres:
         condition: service_healthy
