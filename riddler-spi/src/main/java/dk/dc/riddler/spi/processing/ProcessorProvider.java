@@ -10,5 +10,9 @@ import java.io.IOException;
  */
 public interface ProcessorProvider {
     String id();
+    /** Validate settings without I/O or resource allocation; called for enabled providers at startup. */
+    default void validateConfiguration(ProcessorConfiguration configuration) {
+        java.util.Objects.requireNonNull(configuration,"configuration");
+    }
     ContentProcessor open(ProcessorConfiguration configuration) throws IOException;
 }
