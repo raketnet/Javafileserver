@@ -28,6 +28,16 @@ class DocxExtractorTest {
         assertFalse(result.truncated());
     }
 
+    @Test void rejectsNonWordOoxmlPackage()throws IOException{
+        try(var workbook=new org.apache.poi.xssf.usermodel.XSSFWorkbook();
+            var output=new ByteArrayOutputStream()){
+            workbook.createSheet("Sheet1");
+            workbook.write(output);
+            assertThrows(IOException.class,()->new DocxExtractor().extract(
+                    DocxExtractor.MIME,output.toByteArray()));
+        }
+    }
+
     @Test void boundsTextAndRejectsBrokenPackage()throws IOException{
         var extractor=new DocxExtractor();
         var result=extractor.extract(DocxExtractor.MIME,docx("hello ".repeat(800)));

@@ -336,3 +336,9 @@ back to Word package parsing; other packages must fail. Tables, headers,
 footers, embedded objects and external retrieval are not implemented. ZIP
 aggregate expansion, library internals, malformed packages, external links,
 packaged smoke coverage and OS containment still require qualification.
+
+CI #196 exposed an unsupported XWPFDocument.isMacroEnabled API call.
+OoxmlPackageGuard now configures POI limits and checks package content types
+and VBA part names before constructing the Word document model. Word main
+part is required; a non-Word workbook rejection test was added. This is a
+conservative package check, not exhaustive OOXML security validation.

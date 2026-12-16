@@ -2,7 +2,7 @@ package dk.dc.riddler.parser.runtime;
 
 import dk.dc.riddler.parser.protocol.ParserResponse;
 import org.apache.poi.xwpf.usermodel.XWPFDocument;
-import org.apache.poi.openxml4j.util.ZipSecureFile;
+import org.apache.poi.openxml4j.opc.OPCPackage;
 import java.io.*;
 
 /** Experimental main-body paragraph extraction; no evaluation or external retrieval. */
@@ -15,11 +15,10 @@ final class DocxExtractor implements DocumentExtractor {
         if(!supports(mime))throw new IOException("Unsupported extraction format");
         try{
             // The child is dedicated to one request; these POI settings are JVM-wide.
-            ZipSecureFile.setMinInflateRatio(0.01);
-            ZipSecureFile.setMaxEntrySize(16L*1024*1024);
-            ZipSecureFile.setMaxFileCount(1000);
-            try(var document=new XWPFDocument(new ByteArrayInputStream(content))){
-                if(document.isMacroEnabled())throw new IOException("Macro-enabled document unsupported");
+            OoxmlPackageGuard.configure();
+            try(var pack=OPCPackage.open(new ByteArrayInputStream(content))){
+                OoxmlPackageGuard.validateWord(pack);
+                try(var document=new XWPFDocument(pack)){
                 var text=new StringBuilder(ParserResponse.MAX_TEXT_LENGTH);
                 boolean truncated=false;
                 for(var paragraph:document.getParagraphs()){
@@ -33,8 +32,9 @@ final class DocxExtractor implements DocumentExtractor {
                     truncated=true;
                 }
                 return new ParserResponse(mime,text.toString(),truncated);
+                }
             }
-        }catch(IOException|RuntimeException failure){
+        }catch(IOException|RuntimeException|org.apache.poi.openxml4j.exceptions.InvalidFormatException failure){
             throw new IOException("DOCX extraction failed");
         }
     }
