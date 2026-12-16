@@ -26,7 +26,9 @@ final class OoxmlFormatDetector {
         ZipExpansionGuard.validate(content);
         OoxmlPackageGuard.configure();
         try(var pack=OPCPackage.open(new ByteArrayInputStream(content))){
-            return operation.apply(OoxmlPackageGuard.detectFormat(pack),pack);
+            String format=OoxmlPackageGuard.detectFormat(pack);
+            OoxmlRelationshipPolicy.validate(pack);
+            return operation.apply(format,pack);
         }catch(InvalidFormatException|RuntimeException failure){
             throw new IOException("Invalid OOXML package");
         }

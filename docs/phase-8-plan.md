@@ -395,3 +395,12 @@ not establish strict local/central-directory equivalence or bound all library
 allocations. OS isolation and adversarial ZIP qualification remain necessary.
 Tests cover exact limits, aggregate overflow, entry count and invalid input.
 CI pending.
+
+Parser CI #204 passed ZIP expansion tests. OoxmlRelationshipPolicy rejects
+external package and part relationships, known active relationship types and
+common embedded-object/ActiveX part names and content types before model
+construction. The experimental policy rejects ordinary external hyperlinks
+as well, deliberately favoring conservative admission over compatibility.
+Tests cover ordinary DOCX and external root/part relationships. This is not
+exhaustive internal-target integrity validation or an OS network sandbox.
+CI pending.
