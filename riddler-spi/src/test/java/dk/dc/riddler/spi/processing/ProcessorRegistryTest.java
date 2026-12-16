@@ -29,6 +29,26 @@ class ProcessorRegistryTest {
         assertThrows(IllegalArgumentException.class,()->new ProcessorRegistry(List.of(provider),Map.of("unknown",CONFIG)));
     }
 
+    @Test void validatesOnlyEnabledProvidersWithoutOpeningThem() {
+        var validations=new AtomicInteger();
+        var provider=new ProcessorProvider(){
+            public String id(){return "validator";}
+            public void validateConfiguration(ProcessorConfiguration config){
+                validations.incrementAndGet();
+                assertSame(CONFIG,config);
+                throw new IllegalArgumentException("Invalid configuration");
+            }
+            public ContentProcessor open(ProcessorConfiguration config){
+                throw new AssertionError("Startup must not allocate a processor");
+            }
+        };
+        new ProcessorRegistry(List.of(provider),Map.of());
+        assertEquals(0,validations.get());
+        assertThrows(IllegalArgumentException.class,()->
+                new ProcessorRegistry(List.of(provider),Map.of("validator",CONFIG)));
+        assertEquals(1,validations.get());
+    }
+
     @Test void onlyOpensExplicitlyEnabledRevisionAndCallerOwnsInstance() throws Exception {
         var opens=new AtomicInteger();
         var closes=new AtomicInteger();
