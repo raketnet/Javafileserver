@@ -5,6 +5,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.*;
+import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * Experimental single-slot supervisor for a trusted executable.
@@ -18,6 +19,7 @@ public final class ProcessSupervisor {
     private final Path directory;
     private final long timeoutNanos;
     private final int inputLimit,outputLimit;
+    private final ReentrantLock slot=new ReentrantLock();
     private boolean unusable;
 
     public ProcessSupervisor(List<String> command,Path directory,Duration timeout,
@@ -35,7 +37,13 @@ public final class ProcessSupervisor {
     }
 
     /** Caller must not mutate input during execution. No result from a failed attempt. */
-    public synchronized byte[] execute(byte[] input)throws IOException{
+    public byte[] execute(byte[] input)throws IOException{
+        if(!slot.tryLock())throw new IOException("Process supervisor already busy");
+        try{return executeInSlot(input);}
+        finally{slot.unlock();}
+    }
+
+    private byte[] executeInSlot(byte[] input)throws IOException{
         if(unusable)throw new IOException("Supervisor unavailable after failed cleanup");
         if(input.length>inputLimit)throw new IOException("Process input exceeds limit");
         if(Thread.currentThread().isInterrupted())throw new InterruptedIOException("Process interrupted");
@@ -44,9 +52,12 @@ public final class ProcessSupervisor {
                 .redirectError(ProcessBuilder.Redirect.DISCARD);
         builder.environment().clear();
         // OS process creation itself is synchronous and cannot be forcibly timed out here.
-        Process process=builder.start();
         ExecutorService executor=Executors.newVirtualThreadPerTaskExecutor();
+        Process process;
+        try{process=builder.start();}
+        catch(IOException|RuntimeException|Error failure){executor.shutdownNow();throw failure;}
         boolean interrupted=false;
+        Throwable primary=null;
         try{
             var tasks=new ExecutorCompletionService<byte[]>(executor);
             tasks.submit(()->{
@@ -73,9 +84,16 @@ public final class ProcessSupervisor {
             return result;
         }catch(InterruptedException e){
             interrupted=true;
-            throw new InterruptedIOException("Process interrupted");
+            var failure=new InterruptedIOException("Process interrupted");
+            primary=failure;
+            throw failure;
         }catch(ExecutionException e){
-            throw new IOException("Process communication failed");
+            var failure=new IOException("Process communication failed");
+            primary=failure;
+            throw failure;
+        }catch(IOException|RuntimeException|Error failure){
+            primary=failure;
+            throw failure;
         }finally{
             // Kill before waiting on pipe tasks. This is direct-child cleanup only.
             try{
@@ -94,6 +112,10 @@ public final class ProcessSupervisor {
                     unusable=true;
                     throw new IOException("Process cleanup incomplete; supervisor disabled");
                 }
+            }catch(IOException|RuntimeException|Error cleanupFailure){
+                unusable=true;
+                if(primary!=null)primary.addSuppressed(cleanupFailure);
+                else throw cleanupFailure;
             }finally{
                 if(interrupted)Thread.currentThread().interrupt();
             }
