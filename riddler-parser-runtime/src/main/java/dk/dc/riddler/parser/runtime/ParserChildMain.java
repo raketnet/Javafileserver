@@ -10,9 +10,9 @@ import org.apache.tika.parser.ParseContext;
 import java.io.*;
 import java.util.List;
 
-/** Experimental child entry point. Only UTF-8 plain text extraction is supported. */
+/** Experimental child entry point. Supports explicitly selected document formats. */
 public final class ParserChildMain {
-    private static final List<DocumentExtractor> EXTRACTORS=List.of(new PlainTextExtractor());
+    private static final List<DocumentExtractor> EXTRACTORS=List.of(new PlainTextExtractor(),new PdfExtractor());
 
     private ParserChildMain(){}
 

@@ -30,7 +30,13 @@ class ParserChildMainTest {
         assertTrue(result.truncated());
     }
 
-    @Test void rejectsUnsupportedFormat(){
+    @Test void routesValidPdf()throws IOException{
+        var result=extract(PdfExtractorTest.pdf(1,false));
+        assertEquals("application/pdf",result.detectedMimeType());
+        assertTrue(result.text().contains("Riddler PDF extraction test line"));
+    }
+
+    @Test void rejectsBrokenPdf(){
         assertThrows(IOException.class,()->extract("%PDF-1.7\n".getBytes(StandardCharsets.US_ASCII)));
     }
 }

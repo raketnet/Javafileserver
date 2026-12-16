@@ -308,3 +308,14 @@ admission unit, not a measured memory reservation. Separate explicit budgets,
 failed process cleanup, native memory and input cancellation remain outside this
 guarantee. Text and MIME bounds are centralized in ParserResponse. Tests cover
 cross-adapter contention, failure release, exact text limit and Unicode boundaries.
+
+### Experimental PDF text layer extraction
+
+Parser CI #193 passed. PdfExtractor uses PDFBox 3.0.8 only in parser-runtime.
+Tika MIME detection selects it for application/pdf. It rejects encrypted PDFs,
+limits page count to 1000 and retains at most the protocol text limit via a
+bounded Writer. No OCR, rendering, embedded extraction or active actions.
+PDFBox may repair malformed PDFs; this is not strict structural validation.
+Internal parser allocations remain subject to JVM/process limits, not the Writer.
+Unit and routing tests added; packaged valid-PDF smoke coverage and OS containment
+remain outstanding. Server activation remains disabled.
