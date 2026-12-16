@@ -280,3 +280,8 @@ The runtime depends on the adapter only in test scope. Build with
 The executable consumes binary RDP1 on stdin and returns binary RDP1 on stdout.
 No server registration or OS sandbox is provided. Packaged JAR smoke testing
 and CI verification are still required.
+
+The independent `parser` CI job builds the parser reactor and exercises the
+standalone JAR through RDP1 with `scripts/smoke-test-parser.py`. The full build
+and its Docker-dependent integration tests remain unchanged and required for
+merge. Parser smoke verification is not a substitute for OS containment.
