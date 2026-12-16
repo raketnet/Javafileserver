@@ -157,3 +157,13 @@ processing selection on legacy providers. Shutdown drains processing before
 closing coordinator resources. No real processor providers packaged yet; CI and
 composition integration tests pending. Plugin configuration revision is a trusted
 operator-managed identifier, not an automatic configuration digest.
+
+## Local runtime verification
+
+CI #140 and #141 passed worker, scheduler and composition regression tests.
+CasProcessingRuntimeTest adds test-only ServiceLoader discovery, disabled and
+unknown selection checks, actual PostgreSQL/local CAS publication, two worker
+slots, duplicate-content logical jobs, persisted results, no implicit backfill,
+tenant isolation, shutdown/reopen and deletion. The test processor counts bytes
+and returns NOT_APPLICABLE, never a scan verdict. New test awaits CI; remote
+CAS-S3 enabled-processing and packaged production adapters remain unverified.
