@@ -43,6 +43,8 @@ class CasProcessingRuntimeTest {
         env.put("PROCESSING_PLUGIN_test-count_LABEL","fixture");
         env.put("PROCESSING_SLOTS_PER_PLUGIN","2");
         UUID first,second;
+        var existingThreads=processingThreads();
+        Set<Thread> ownedThreads;
         try(var storage=provider.open(new StorageConfiguration(env))){
             first=storage.save("first","text/plain",new ByteArrayInputStream(new byte[]{1,2,3})).id();
             second=storage.save("second","text/plain",new ByteArrayInputStream(new byte[]{1,2,3})).id();
@@ -55,7 +57,12 @@ class CasProcessingRuntimeTest {
             }
             assertTrue(jobs.list(tenant,old,10,0).isEmpty());
             assertTrue(jobs.list(new TenantId(UUID.randomUUID()),first,10,0).isEmpty());
+            ownedThreads=processingThreads();
+            ownedThreads.removeAll(existingThreads);
+            assertEquals(2,ownedThreads.size(),"Expected two processing worker threads");
         }
+        assertTrue(ownedThreads.stream().noneMatch(Thread::isAlive),
+                "Storage close must terminate its processing workers");
         try(var storage=provider.open(new StorageConfiguration(env))){
             var id=new ProcessingJobId(tenant,first,"test-count","v1");
             assertTrue(jobs.result(id).isPresent());
@@ -64,6 +71,12 @@ class CasProcessingRuntimeTest {
             assertTrue(jobs.result(id).isEmpty());
             assertTrue(jobs.result(new ProcessingJobId(tenant,second,"test-count","v1")).isPresent());
         }
+    }
+
+    private static Set<Thread> processingThreads(){
+        var threads=new HashSet<>(Thread.getAllStackTraces().keySet());
+        threads.removeIf(thread->!thread.getName().startsWith("riddler-processing-"));
+        return threads;
     }
 
     private static ProcessingResult await(PostgresProcessingJobRepository jobs,ProcessingJobId id)throws Exception{
