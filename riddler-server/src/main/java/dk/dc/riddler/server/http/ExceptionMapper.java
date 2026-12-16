@@ -11,6 +11,10 @@ import java.util.Objects;
 
 public final class ExceptionMapper {
     public void register(JavalinConfig config) {
+        config.routes.exception(dk.dc.riddler.service.security.AuthenticationException.class,
+                (e, ctx) -> ctx.status(401).header("WWW-Authenticate", "Bearer").json(Map.of("error", "Invalid credentials")));
+        config.routes.exception(dk.dc.riddler.service.security.AccessDeniedException.class,
+                (e, ctx) -> ctx.status(403).json(Map.of("error", "Access denied")));
         config.routes.exception(UploadCapacityException.class,
                 (e, ctx) -> ctx.status(503).header("Retry-After", "1").json(Map.of("error", "Upload capacity exhausted")));
         config.routes.exception(UploadTooLargeException.class,
