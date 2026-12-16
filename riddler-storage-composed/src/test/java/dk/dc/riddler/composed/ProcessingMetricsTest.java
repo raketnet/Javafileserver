@@ -7,7 +7,8 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class ProcessingMetricsTest {
     @Test void recordsOnlyFixedOutcomeSeries(){
-        try(var registry=new SimpleMeterRegistry()){
+        var registry=new SimpleMeterRegistry();
+        try{
             var metrics=new ProcessingMetrics(registry);
             metrics.tick(Outcome.HANDLED,1000);
             metrics.tick(Outcome.ERROR,2000);
@@ -19,6 +20,6 @@ class ProcessingMetricsTest {
             assertEquals(1,registry.get("riddler.processing.transition").tag("outcome","completed").counter().count());
             assertEquals(1,registry.get("riddler.processing.transition").tag("outcome","fenced").counter().count());
             assertEquals(8,registry.getMeters().size());
-        }
+        }finally{registry.close();}
     }
 }

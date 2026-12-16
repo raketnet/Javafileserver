@@ -39,6 +39,18 @@ class ProcessingSchedulerTest {
         assertEquals(2,calls.get());
     }
 
+    @Test void throwingTelemetryDoesNotPreventRecoveryOrShutdown()throws Exception{
+        var calls=new AtomicInteger();
+        var recovered=new CountDownLatch(1);
+        try(var scheduler=ProcessingScheduler.forTest(List.of(()->{
+            if(calls.incrementAndGet()==1)throw new IOException("Transient");
+            recovered.countDown();return false;
+        }),Duration.ofMillis(10),Duration.ofSeconds(2))){
+            scheduler.start((outcome,nanos)->{throw new IllegalStateException("Metrics unavailable");});
+            assertTrue(recovered.await(5,TimeUnit.SECONDS));
+        }
+    }
+
     @Test void transientFailureDoesNotStopPolling()throws Exception{
         var calls=new AtomicInteger();
         var recovered=new CountDownLatch(1);

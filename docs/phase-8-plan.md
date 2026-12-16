@@ -526,3 +526,9 @@ fenced writes and repository exceptions. Repository exceptions may represent
 ambiguous commits and are not counted as confirmed transitions. Expired claims
 marked terminal by repository recovery are not included. Counters are process-local,
 not a durable audit ledger. No identifiers in labels. CI pending.
+
+CI #220: parser passed; full build failed compiling the metrics test because
+SimpleMeterRegistry is not AutoCloseable in the selected version. Replaced
+try-with-resources with explicit finally cleanup. Added regression assertions
+for worker completion/retry telemetry and scheduler recovery/drain despite
+throwing instrumentation. New CI pending.

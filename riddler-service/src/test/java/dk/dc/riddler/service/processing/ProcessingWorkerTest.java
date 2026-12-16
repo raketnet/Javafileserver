@@ -16,11 +16,12 @@ class ProcessingWorkerTest {
     private final FileRecord file=new FileRecord(id.fileId(),"test","text/plain",3,"a".repeat(64),Instant.now());
     private static final class Jobs implements ProcessingJobRepository{
         ProcessingClaim claim; ProcessingResult result; int failures;
+        boolean accepted=true;
         public List<ProcessingClaim> claim(TenantId t,String p,String r,int l,int m,Duration d){
             assertEquals(1,l);var c=claim;claim=null;return c==null?List.of():List.of(c);
         }
-        public boolean complete(ProcessingClaim c,ProcessingResult r){result=r;return true;}
-        public boolean fail(ProcessingClaim c,int m,Duration d){failures++;return true;}
+        public boolean complete(ProcessingClaim c,ProcessingResult r){if(accepted)result=r;return accepted;}
+        public boolean fail(ProcessingClaim c,int m,Duration d){failures++;return accepted;}
         public List<ProcessingJob> list(TenantId t,UUID f,int l,int o){throw new UnsupportedOperationException();}
         public Optional<ProcessingResult> result(ProcessingJobId i){return Optional.ofNullable(result);}
     }
@@ -36,7 +37,13 @@ class ProcessingWorkerTest {
             }
             public void close(){closed[1]=true;}
         },id.tenant(),id.processorId(),id.revision(),3,Duration.ofMinutes(1),Duration.ZERO,10);
-        assertTrue(worker.runOnce());assertFalse(worker.runOnce());
+        var transitions=new ArrayList<ProcessingTelemetry.Transition>();
+        var telemetry=new ProcessingTelemetry(){
+            public void tick(Outcome outcome,long nanos){}
+            public void transition(Transition transition){transitions.add(transition);}
+        };
+        assertTrue(worker.runOnce(telemetry));assertFalse(worker.runOnce(telemetry));
+        assertEquals(List.of(expectClean?ProcessingTelemetry.Transition.COMPLETED:ProcessingTelemetry.Transition.RETRY),transitions);
         assertTrue(closed[0]);assertTrue(closed[1]);
         assertEquals(expectClean,jobs.result!=null);
         assertEquals(expectClean?0:1,jobs.failures);
