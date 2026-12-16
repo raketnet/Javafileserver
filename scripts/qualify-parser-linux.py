@@ -56,14 +56,19 @@ properties = [
     "InaccessiblePaths=/var/tmp",
     "SystemCallFilter=~@mount @reboot @swap @raw-io @privileged",
 ]
-unit = "riddler-parser-probe-" + uuid.uuid4().hex + ".service"
-command = ["systemd-run", "--quiet", "--wait", "--pipe", "--collect",
-           "--unit=" + unit]
-for prop in properties:
-    command.extend(["--property", prop])
-try:
-    subprocess.run(command + ["/usr/bin/python3", "-I", "-c", probe],
-                   check=True, timeout=40)
-finally:
-    subprocess.run(["systemctl", "stop", unit], timeout=10, check=False)
-print("Initial systemd probe passed; full containment qualification still required")
+def isolated_run(argv, **kwargs):
+    unit = "riddler-parser-probe-" + uuid.uuid4().hex + ".service"
+    command = ["systemd-run", "--quiet", "--wait", "--pipe", "--collect",
+               "--unit=" + unit]
+    for prop in properties:
+        command.extend(["--property", prop])
+    try:
+        return subprocess.run(command + argv, timeout=40, **kwargs)
+    finally:
+        subprocess.run(["systemctl", "stop", unit], timeout=10, check=False,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+if __name__ == "__main__":
+    isolated_run(["/usr/bin/python3", "-I", "-c", probe], check=True)
+    print("Initial systemd probe passed; full containment qualification still required")

@@ -79,3 +79,12 @@ production launcher, does not yet execute the parser, and is not proof of
 read allowlisting, descendant cleanup, timeout or full host IPC isolation.
 The production Riddler account must never receive the privileges used by
 this CI-only qualification script. The workflow has not yet been verified.
+
+The optional --systemd mode of scripts/smoke-test-parser.py now reuses the
+same transient profile for all five parser formats and malformed fixtures.
+The administrator stages the standalone JAR in a readable temporary directory
+under /var/lib and invokes a fixed Java command; no uploaded bytes influence
+unit configuration. This mode is limited to disposable qualification hosts.
+The manual workflow builds fixtures first. Effective limits and JVM
+compatibility remain unverified until the workflow passes. No production
+launcher, complete read allowlist or verified descendant cleanup is provided.

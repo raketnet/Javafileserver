@@ -4,10 +4,22 @@ import pathlib
 import struct
 import subprocess
 import tempfile
+import argparse
+import shutil
+import importlib.util
 
 root = pathlib.Path(__file__).resolve().parents[1]
 jar = root / "riddler-parser-runtime/target/riddler-parser-runtime-3.0.0-SNAPSHOT-standalone.jar"
 assert jar.is_file(), "Standalone parser artifact missing"
+parser = argparse.ArgumentParser()
+parser.add_argument("--systemd", action="store_true", help="Administrator-only disposable Linux qualification")
+args = parser.parse_args()
+if args.systemd:
+    spec = importlib.util.spec_from_file_location("qualification", root / "scripts/qualify-parser-linux.py")
+    qualification = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(qualification)
+    java = shutil.which("java")
+    assert java, "Java executable unavailable"
 def sample_pdf():
     """Generate a deterministic, valid one-page PDF without external dependencies."""
     stream = b"BT /F1 12 Tf 40 700 Td (Riddler PDF smoke test) Tj ET"
@@ -31,8 +43,21 @@ def sample_pdf():
     return bytes(pdf)
 
 
-with tempfile.TemporaryDirectory() as work:
+with tempfile.TemporaryDirectory(prefix="riddler-parser-", dir="/var/lib" if args.systemd else None) as work:
+    if args.systemd:
+        pathlib.Path(work).chmod(0o755)
+        staged = pathlib.Path(work) / "parser.jar"
+        shutil.copyfile(jar, staged)
+        staged.chmod(0o644)
+
     def exchange(data):
+        if args.systemd:
+            return qualification.isolated_run(
+                [java, "-XX:+UseSerialGC", "-XX:ActiveProcessorCount=1", "-Xmx128m",
+                 "-Djava.io.tmpdir=/tmp", "-jar", str(staged)],
+                input=struct.pack(">Iq", 0x52445031, len(data)) + data,
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False,
+            )
         return subprocess.run(
             ["java", "-Xmx128m", "-jar", str(jar)],
             input=struct.pack(">Iq", 0x52445031, len(data)) + data,
