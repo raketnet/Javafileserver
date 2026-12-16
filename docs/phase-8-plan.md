@@ -532,3 +532,13 @@ SimpleMeterRegistry is not AutoCloseable in the selected version. Replaced
 try-with-resources with explicit finally cleanup. Added regression assertions
 for worker completion/retry telemetry and scheduler recovery/drain despite
 throwing instrumentation. New CI pending.
+
+## Live ClamAV qualification gate
+
+Added opt-in ClamavLiveTest using benign bytes and the harmless standard
+EICAR test string. The manually dispatched ClamAV qualification workflow
+installs the Ubuntu packaged scanner, updates signatures, binds clamd to
+IPv4 loopback, waits for PING and runs the adapter module tests. This gate
+requires network access to package and signature mirrors. It is not executed
+by ordinary Maven builds unless RIDDLER_CLAMD_LIVE_PORT is set. No production
+scanner configuration or server packaging is enabled. Live run not yet verified.

@@ -1,0 +1,51 @@
+name: ClamAV qualification
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  live-scanner:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Install scanner
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clamav clamav-daemon
+          sudo systemctl stop clamav-freshclam.service clamav-daemon.service clamav-daemon.socket || true
+          sudo freshclam
+      - name: Start isolated test listener
+        run: |
+          printf '%s\n' 'Foreground yes' 'TCPSocket 3310' 'TCPAddr 127.0.0.1' 'StreamMaxLength 25M' 'DatabaseDirectory /var/lib/clamav' > "$RUNNER_TEMP/riddler-clamd.conf"
+          sudo systemd-run --unit=riddler-clamd-qualification --property=User=clamav /usr/sbin/clamd --config-file="$RUNNER_TEMP/riddler-clamd.conf"
+          python3 - <<'PY'
+          import socket, time
+          deadline = time.monotonic() + 120
+          while time.monotonic() < deadline:
+              try:
+                  with socket.create_connection(('127.0.0.1', 3310), timeout=2) as s:
+                      s.sendall(b'zPING\x00')
+                      if s.recv(64) == b'PONG\x00':
+                          break
+              except OSError:
+                  pass
+              time.sleep(2)
+          else:
+              raise SystemExit('clamd did not become ready')
+          PY
+      - name: Verify live scanner
+        env:
+          RIDDLER_CLAMD_LIVE_PORT: '3310'
+        run: mvn -B -pl riddler-processing-clamav -am clean verify
+      - name: Stop test scanner
+        if: always()
+        run: sudo systemctl stop riddler-clamd-qualification.service || true
