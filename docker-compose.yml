@@ -24,13 +24,14 @@ services:
       dockerfile: Dockerfile
     restart: unless-stopped
     environment:
+      SECURITY_MODE: development
       STORAGE_TYPE: postgres
       DB_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-riddler}
       DB_USER: ${POSTGRES_USER:-riddler}
       DB_PASSWORD: ${POSTGRES_PASSWORD:-local-dev-only}
       PORT: 7070
     ports:
-      - "${HTTP_PORT:-7070}:7070"
+      - "127.0.0.1:${HTTP_PORT:-7070}:7070"
     depends_on:
       postgres:
         condition: service_healthy

@@ -17,7 +17,7 @@ class HttpIntegrationTest {
 
     @Test void fileLifecycleAndErrors() throws Exception {
         var config = new ServerConfig(0, 3, "filesystem",
-                new StorageConfiguration(Map.of("STORAGE_PATH", root.toString(), "MAX_UPLOAD_BYTES", "3")));
+                new StorageConfiguration(Map.of("STORAGE_PATH", root.toString(), "MAX_UPLOAD_BYTES", "3")), dk.dc.riddler.server.config.SecuritySettings.developmentOnly());
         var registry = StorageRegistry.discover(getClass().getClassLoader());
         assertTrue(registry.ids().containsAll(java.util.Set.of("filesystem", "postgres", "composed", "cas")));
         try (var server = ServerLifecycle.start(config, registry);
@@ -45,7 +45,7 @@ class HttpIntegrationTest {
                     "STORAGE_PATH", root.toString(), "MAX_UPLOAD_BYTES", "3",
                     "DB_URL", db.getJdbcUrl(), "DB_USER", db.getUsername(),
                     "DB_PASSWORD", db.getPassword(), "COMPOSED_SINGLE_HOST", "true"));
-            var config = new ServerConfig(0, 3, "composed", settings);
+            var config = new ServerConfig(0, 3, "composed", settings, dk.dc.riddler.server.config.SecuritySettings.developmentOnly());
             var registry = StorageRegistry.discover(getClass().getClassLoader());
             assertThrows(java.io.IOException.class, () -> ServerLifecycle.start(config, registry));
             dk.dc.riddler.composed.ComposedStorageProvider.initialize(settings);
@@ -79,7 +79,7 @@ class HttpIntegrationTest {
                     "DB_URL",db.getJdbcUrl(),"DB_USER",db.getUsername(),"DB_PASSWORD",db.getPassword(),
                     "CAS_SINGLE_HOST","true","CAS_TENANT_ID",java.util.UUID.randomUUID().toString(),
                     "CAS_GC_INTERVAL_MS","20","CAS_GC_BATCH_SIZE","1"));
-            var config = new ServerConfig(0,3,"cas",settings);
+            var config = new ServerConfig(0,3,"cas",settings, dk.dc.riddler.server.config.SecuritySettings.developmentOnly());
             var registry = StorageRegistry.discover(getClass().getClassLoader());
             assertThrows(java.io.IOException.class,()->ServerLifecycle.start(config,registry));
             dk.dc.riddler.composed.CasStorageProvider.initialize(settings);

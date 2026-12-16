@@ -30,3 +30,19 @@ is tested separately using real Javalin and a deterministic authenticator.
 Production ServerLifecycle still registers the legacy controller: the next
 composition step must select secure mode explicitly and bind tenant/config,
 then remove implicit unsecured startup. Do not expose the current server.
+
+## Server composition
+
+JWT is the default SECURITY_MODE; missing issuer, audience, JWKS endpoint,
+unsupported provider or missing canonical CAS_TENANT_ID rejects startup.
+Only cas and cas-s3 are accepted in JWT mode. The same configured tenant
+binds the provider and authorization policy. Secure mode registers only
+secured file routes and minimal /health/live. Swagger and storage readiness
+are intentionally not exposed. Both modes bind IPv4 loopback; a trusted
+local TLS reverse proxy is required for external secure deployment.
+SECURITY_MODE=development explicitly selects the legacy controller for
+trusted local development. No automatic fallback. Existing tests and smoke
+script opt in explicitly. JWT cache defaults: 5 min TTL, 10 s refresh interval,
+3 s HTTP deadline, 30 s skew, 15 min maximum token lifetime. Startup validates
+configuration but does not contact JWKS until needed; failures deny requests.
+Actual deployed identity provider and secured storage integration remain gates.

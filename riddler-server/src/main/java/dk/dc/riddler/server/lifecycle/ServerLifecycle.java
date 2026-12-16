@@ -6,6 +6,11 @@ import dk.dc.riddler.server.http.*;
 import dk.dc.riddler.service.FileService;
 import dk.dc.riddler.spi.StorageRegistry;
 import io.javalin.Javalin;
+import dk.dc.riddler.service.security.*;
+import dk.dc.riddler.security.jwt.*;
+import dk.dc.riddler.core.cas.TenantId;
+import java.time.*;
+import java.util.UUID;
 
 public final class ServerLifecycle implements AutoCloseable {
     private final Javalin app;
@@ -19,18 +24,32 @@ public final class ServerLifecycle implements AutoCloseable {
     }
 
     public static ServerLifecycle start(ServerConfig config, StorageRegistry registry) throws Exception {
+        var settings=config.security();
+        var clock=Clock.systemUTC();
+        var policy=settings.development()?null:new AuthorizationPolicy(new TenantId(
+                UUID.fromString(config.storageConfiguration().require("CAS_TENANT_ID"))));
+        var authenticator=settings.development()?null:new JwtAuthenticator(settings.issuer(),settings.audience(),
+                new CachedJwksResolver(new HttpsJwksSource(settings.jwks(),Duration.ofSeconds(3)),
+                        clock,Duration.ofMinutes(5),Duration.ofSeconds(10)),
+                clock,Duration.ofSeconds(30),Duration.ofMinutes(15));
         FileStorage storage = registry.require(config.storageType()).open(config.storageConfiguration());
         Javalin app = null;
         try {
             var service = new FileService(storage, config.maxUploadBytes());
             app = Javalin.create(c -> {
                 c.http.maxRequestSize = config.maxUploadBytes() + 1048576;
-                new FileController(service).register(c);
-                new HealthController().register(c, service);
-                new OpenApiController().register(c);
+                if(settings.development()) {
+                    new FileController(service).register(c);
+                    new HealthController().register(c, service);
+                    new OpenApiController().register(c);
+                } else {
+                    new SecuredFileController(new SecuredFileService(service,policy),
+                            new RequestSecurity(authenticator,policy)).register(c);
+                    c.routes.get("/health/live",ctx->ctx.json(java.util.Map.of("status","UP")));
+                }
                 new ExceptionMapper().register(c);
             });
-            app.start(config.port());
+            app.start("127.0.0.1", config.port());
             return new ServerLifecycle(app, storage);
         } catch (Exception | Error failure) {
             if (app != null) {
