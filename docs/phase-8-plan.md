@@ -360,3 +360,15 @@ truncation and rejection of other packages. POI builds a workbook model before
 iteration; these bounds do not cap its internal allocation. No external link
 resolution or formula evaluation is requested. Packaged smoke testing, OS
 containment and resource qualification remain outstanding. CI pending.
+
+### Experimental PPTX extraction
+
+Parser CI #199 passed XLSX extraction; full build remains red. PptxExtractor
+uses the existing POI dependency and OOXML guard to extract top-level slide
+text shapes. Limits: 500 slides, 10000 visited shapes and the protocol text
+limit. No rendering, embedded objects, notes, tables or grouped-shape traversal.
+These traversal limits do not bound POI model allocations. Routing, truncation
+and wrong-format rejection tests added; CI pending. All five planned formats
+now have experimental implementations, not production activation. Office
+packaged smoke coverage, aggregate ZIP budgets, package relationship review,
+OS containment and resource qualification remain open.
