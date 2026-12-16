@@ -1,0 +1,59 @@
+name: Dependency inventory and vulnerability review
+on:
+  push:
+    branches: [phase-6-s3-storage]
+    paths:
+      - '.github/workflows/dependency-review.yml'
+      - '**/pom.xml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  inventory:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: temurin
+          cache: maven
+      - name: Resolve runtime dependencies and generate SBOM
+        run: |
+          mvn -B -DskipTests install
+          mvn -B org.cyclonedx:cyclonedx-maven-plugin:2.9.3:makeAggregateBom -DincludeTestScope=false
+          mkdir -p dependency-results
+          cp target/bom.json dependency-results/bom.json
+          mvn -B -pl riddler-server org.apache.maven.plugins:maven-dependency-plugin:3.8.1:tree -Dscope=runtime -Dverbose -DoutputFile=target/runtime-dependencies.txt
+          cp riddler-server/target/runtime-dependencies.txt dependency-results/
+          git rev-parse HEAD > dependency-results/commit.txt
+      - name: Scan resolved SBOM
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: sbom
+          scan-ref: dependency-results/bom.json
+          scanners: vuln
+          format: json
+          output: dependency-results/maven-vulnerabilities.json
+          exit-code: '0'
+      - name: Scan pinned SeaweedFS image
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: image
+          image-ref: chrislusf/seaweedfs:4.57
+          scanners: vuln
+          format: json
+          output: dependency-results/seaweedfs-vulnerabilities.json
+          exit-code: '0'
+      - name: Record actual image digest
+        run: |
+          docker pull chrislusf/seaweedfs:4.57
+          docker image inspect --format '{{json .RepoDigests}}' chrislusf/seaweedfs:4.57 > dependency-results/seaweedfs-digest.json
+      - name: Summarize findings in CI log
+        run: python3 scripts/summarize-dependency-review.py dependency-results
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dependency-review
+          path: dependency-results/

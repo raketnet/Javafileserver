@@ -13,6 +13,7 @@ grep -Fx 'dk.dc.riddler.filesystem.FilesystemStorageProvider' "$tmp/providers"
 grep -Fx 'dk.dc.riddler.postgres.PostgresStorageProvider' "$tmp/providers"
 grep -Fx 'dk.dc.riddler.composed.ComposedStorageProvider' "$tmp/providers"
 grep -Fx 'dk.dc.riddler.composed.CasStorageProvider' "$tmp/providers"
+grep -Fx 'dk.dc.riddler.composed.CasS3StorageProvider' "$tmp/providers"
 PORT=17070 STORAGE_TYPE=filesystem STORAGE_PATH="$tmp/data" java -jar "$jar" > "$tmp/server.log" 2>&1 &
 pid=$!
 for i in {1..30}; do

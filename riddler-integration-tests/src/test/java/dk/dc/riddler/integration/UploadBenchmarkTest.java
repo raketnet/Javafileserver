@@ -1,6 +1,7 @@
 package dk.dc.riddler.integration;
 
 import dk.dc.riddler.composed.CasStorageProvider;
+import dk.dc.riddler.composed.CasS3StorageProvider;
 import dk.dc.riddler.filesystem.FilesystemStorage;
 import dk.dc.riddler.spi.StorageConfiguration;
 import org.junit.jupiter.api.Test;
@@ -29,7 +30,14 @@ class UploadBenchmarkTest {
         int operations=Integer.getInteger("bench.operations",100);
         int duplicates=Integer.getInteger("bench.duplicates",50);
         long seed=Long.getLong("bench.seed",42L);
-        try(var db=new org.testcontainers.containers.PostgreSQLContainer<>("postgres:17")) {
+        String profile=System.getProperty("bench.profile","cas");
+        if(!Set.of("cas","cas-s3").contains(profile)) throw new IllegalArgumentException("Invalid benchmark profile");
+        boolean remote=profile.equals("cas-s3");
+        try(var db=new org.testcontainers.containers.PostgreSQLContainer<>("postgres:17");
+            var weed=remote?new org.testcontainers.containers.GenericContainer<>(org.testcontainers.utility.DockerImageName.parse("chrislusf/seaweedfs:4.57"))
+                .withCommand("server","-dir=/data","-s3","-ip=localhost","-ip.bind=0.0.0.0")
+                .withExposedPorts(8333).waitingFor(org.testcontainers.containers.wait.strategy.Wait.forListeningPort())
+                .withStartupTimeout(java.time.Duration.ofMinutes(2)):null) {
             db.start();
             var values=new HashMap<>(Map.of(
                     "STORAGE_PATH",temp.resolve("cas").toString(),"DB_URL",db.getJdbcUrl(),
@@ -38,9 +46,24 @@ class UploadBenchmarkTest {
             int metricsPort=Integer.getInteger("bench.metrics.port",0);
             values.put("CAS_METRICS_PORT",Integer.toString(metricsPort));
             values.put("CAS_MAX_CONCURRENT_UPLOADS",Integer.toString(Integer.getInteger("bench.admission",32)));
+            if(remote) {
+                weed.start();
+                String endpoint="http://"+weed.getHost()+":"+weed.getMappedPort(8333);
+                try(var client=software.amazon.awssdk.services.s3.S3Client.builder()
+                        .endpointOverride(java.net.URI.create(endpoint))
+                        .region(software.amazon.awssdk.regions.Region.US_EAST_1).forcePathStyle(true)
+                        .credentialsProvider(software.amazon.awssdk.auth.credentials.StaticCredentialsProvider.create(
+                            software.amazon.awssdk.auth.credentials.AwsBasicCredentials.create("test","test")))
+                        .overrideConfiguration(c->c.apiCallTimeout(java.time.Duration.ofSeconds(30))).build()) {
+                    client.createBucket(r->r.bucket("riddler-benchmark"));
+                }
+                values.putAll(Map.of("CAS_S3_SINGLE_HOST","true","S3_ENDPOINT",endpoint,
+                        "S3_BUCKET","riddler-benchmark","S3_PREFIX","blobs/","S3_ACCESS_KEY","test",
+                        "S3_SECRET_KEY","test","S3_ALLOW_HTTP","true"));
+            }
             var config=new StorageConfiguration(values);
-            CasStorageProvider.initialize(config);
-            try(var storage=new CasStorageProvider().open(config)) {
+            if(remote) CasS3StorageProvider.initialize(config); else CasStorageProvider.initialize(config);
+            try(var storage=remote?new CasS3StorageProvider().open(config):new CasStorageProvider().open(config)) {
                 // Warm the same runtime; use a different seed for measured payloads.
                 UploadBenchmark.run(storage,new UploadBenchmark.Settings(bytes,workers,Math.min(16,operations),duplicates,seed+1));
                 if(metricsPort>0) scrape(metricsPort,"benchmark-metrics-before.prom");
@@ -48,6 +71,7 @@ class UploadBenchmarkTest {
                 var before=ProcessSnapshot.capture();
                 var result=UploadBenchmark.run(storage,settings);
                 var after=ProcessSnapshot.capture();
+                System.out.println("CAS_BENCH_PROFILE "+profile);
                 System.out.println("CAS_PROCESS_DELTA "+after.delta(before));
                 if(metricsPort>0) scrape(metricsPort,"benchmark-metrics-after.prom");
                 Path output=Path.of("target","benchmark-upload.csv");
