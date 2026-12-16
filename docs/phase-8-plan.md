@@ -372,3 +372,10 @@ and wrong-format rejection tests added; CI pending. All five planned formats
 now have experimental implementations, not production activation. Office
 packaged smoke coverage, aggregate ZIP budgets, package relationship review,
 OS containment and resource qualification remain open.
+
+Parser CI #200 passed all five format implementations. Shared BoundedText
+centralizes retained-prefix limits, explicit truncation and surrogate handling
+across all extractors, preserving strict UTF-8 validation for plain text.
+Regression tests cover exact limits, overflow, split surrogates and traversal
+limits. Aggregate ZIP expansion, double package opening, external relationship
+policy, Office packaged smoke tests and OS isolation remain open. CI pending.

@@ -25,28 +25,21 @@ final class XlsxExtractor implements DocumentExtractor {
             try(var workbook=new XSSFWorkbook(pack)){
                 if(workbook.getNumberOfSheets()>MAX_SHEETS)
                     throw new IOException("Spreadsheet sheet limit exceeded");
-                var text=new StringBuilder(ParserResponse.MAX_TEXT_LENGTH);
-                boolean truncated=false;
+                var text=new BoundedText();
                 int cells=0;
                 outer:
                 for(var sheet:workbook){
                     for(var row:sheet){
                         for(var cell:row){
-                            if(++cells>MAX_CELLS){truncated=true;break outer;}
+                            if(++cells>MAX_CELLS){text.markTruncated();break outer;}
                             String value=value(cell);
                             if(value.isEmpty())continue;
                             value+="\n";
-                            int accepted=Math.min(value.length(),ParserResponse.MAX_TEXT_LENGTH-text.length());
-                            text.append(value,0,accepted);
-                            if(accepted<value.length()){truncated=true;break outer;}
+                            if(!text.append(value))break outer;
                         }
                     }
                 }
-                if(!text.isEmpty()&&Character.isHighSurrogate(text.charAt(text.length()-1))){
-                    text.setLength(text.length()-1);
-                    truncated=true;
-                }
-                return new ParserResponse(mime,text.toString(),truncated);
+                return text.result(mime);
             }
         }catch(IOException|InvalidFormatException|RuntimeException failure){
             throw new IOException("XLSX extraction failed");

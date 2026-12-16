@@ -4,7 +4,6 @@ import dk.dc.riddler.parser.protocol.ParserResponse;
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.text.PDFTextStripper;
 import java.io.IOException;
-import java.io.Writer;
 
 /** Text layer only. No rendering, OCR, embedded file extraction or active actions. */
 final class PdfExtractor implements DocumentExtractor {
@@ -17,7 +16,7 @@ final class PdfExtractor implements DocumentExtractor {
         try(var document=Loader.loadPDF(content)){
             if(document.isEncrypted())throw new IOException("Encrypted PDF unsupported");
             if(document.getNumberOfPages()>1000)throw new IOException("PDF page limit exceeded");
-            var output=new BoundedWriter();
+            var output=new BoundedText();
             new PDFTextStripper().writeText(document,output);
             return output.result(mime);
         }catch(IOException|RuntimeException failure){
@@ -26,25 +25,4 @@ final class PdfExtractor implements DocumentExtractor {
         }
     }
 
-    private static final class BoundedWriter extends Writer {
-        private final StringBuilder text=new StringBuilder(ParserResponse.MAX_TEXT_LENGTH);
-        private boolean truncated;
-
-        @Override public void write(char[] chars,int offset,int length){
-            int accepted=Math.min(length,ParserResponse.MAX_TEXT_LENGTH-text.length());
-            text.append(chars,offset,accepted);
-            if(accepted<length)truncated=true;
-        }
-
-        @Override public void flush(){}
-        @Override public void close(){}
-
-        ParserResponse result(String mime){
-            if(!text.isEmpty()&&Character.isHighSurrogate(text.charAt(text.length()-1))){
-                text.setLength(text.length()-1);
-                truncated=true;
-            }
-            return new ParserResponse(mime,text.toString(),truncated);
-        }
-    }
 }

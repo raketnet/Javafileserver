@@ -19,19 +19,12 @@ final class DocxExtractor implements DocumentExtractor {
             try(var pack=OPCPackage.open(new ByteArrayInputStream(content))){
                 OoxmlPackageGuard.validateWord(pack);
                 try(var document=new XWPFDocument(pack)){
-                var text=new StringBuilder(ParserResponse.MAX_TEXT_LENGTH);
-                boolean truncated=false;
+                var text=new BoundedText();
                 for(var paragraph:document.getParagraphs()){
                     String value=paragraph.getText()+"\n";
-                    int count=Math.min(value.length(),ParserResponse.MAX_TEXT_LENGTH-text.length());
-                    text.append(value,0,count);
-                    if(count<value.length()){truncated=true;break;}
+                    if(!text.append(value))break;
                 }
-                if(!text.isEmpty()&&Character.isHighSurrogate(text.charAt(text.length()-1))){
-                    text.setLength(text.length()-1);
-                    truncated=true;
-                }
-                return new ParserResponse(mime,text.toString(),truncated);
+                return text.result(mime);
                 }
             }
         }catch(IOException|RuntimeException|org.apache.poi.openxml4j.exceptions.InvalidFormatException failure){

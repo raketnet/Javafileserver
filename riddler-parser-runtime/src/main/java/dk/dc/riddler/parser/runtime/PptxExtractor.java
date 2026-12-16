@@ -24,27 +24,20 @@ final class PptxExtractor implements DocumentExtractor {
             try(var presentation=new XMLSlideShow(pack)){
                 if(presentation.getSlides().size()>MAX_SLIDES)
                     throw new IOException("Presentation slide limit exceeded");
-                var text=new StringBuilder(ParserResponse.MAX_TEXT_LENGTH);
-                boolean truncated=false;
+                var text=new BoundedText();
                 int shapes=0;
                 outer:
                 for(var slide:presentation.getSlides()){
                     for(var shape:slide.getShapes()){
-                        if(++shapes>MAX_SHAPES){truncated=true;break outer;}
+                        if(++shapes>MAX_SHAPES){text.markTruncated();break outer;}
                         if(!(shape instanceof XSLFTextShape textShape))continue;
                         String value=textShape.getText();
                         if(value==null||value.isEmpty())continue;
                         value+="\n";
-                        int accepted=Math.min(value.length(),ParserResponse.MAX_TEXT_LENGTH-text.length());
-                        text.append(value,0,accepted);
-                        if(accepted<value.length()){truncated=true;break outer;}
+                        if(!text.append(value))break outer;
                     }
                 }
-                if(!text.isEmpty()&&Character.isHighSurrogate(text.charAt(text.length()-1))){
-                    text.setLength(text.length()-1);
-                    truncated=true;
-                }
-                return new ParserResponse(mime,text.toString(),truncated);
+                return text.result(mime);
             }
         }catch(IOException|InvalidFormatException|RuntimeException failure){
             throw new IOException("PPTX extraction failed");
