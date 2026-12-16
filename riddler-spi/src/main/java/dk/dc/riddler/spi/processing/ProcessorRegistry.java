@@ -21,8 +21,10 @@ public final class ProcessorRegistry {
                 throw new IllegalArgumentException("Duplicate processor provider: "+id);
         }
         this.enabled=Map.copyOf(enabled);
-        for(String id:this.enabled.keySet())
+        for(String id:this.enabled.keySet()) {
             if(!entries.containsKey(id)) throw new IllegalArgumentException("Unknown enabled processor");
+            entries.get(id).validateConfiguration(this.enabled.get(id));
+        }
         this.providers=Map.copyOf(entries);
     }
 
