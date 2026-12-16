@@ -224,3 +224,15 @@ revision and explicit enablement, and each open returns a separate instance.
 Tests cover these contracts. Configuration rejection occurs at open, not at
 registry construction; startup validation remains a follow-up. No server
 packaging or untrusted document extraction is enabled. CI pending.
+
+## Startup configuration validation
+
+CI #158 passed Tika SPI discovery and configuration tests. ProcessorProvider
+now exposes a backwards-compatible, resource-free validateConfiguration hook.
+ProcessorRegistry invokes it for enabled providers during construction before
+storage startup; disabled providers are not validated or opened. Tika rejects
+all unsupported settings at this point and also validates direct factory opens.
+The default hook checks non-null configuration only; providers with additional
+settings must explicitly implement validation. Regression tests cover enabled-only
+validation, no allocation and redacted Tika rejection. CI pending. This change
+does not validate external service availability or enable document parsing.
