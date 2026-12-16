@@ -68,3 +68,12 @@ leases, ownership and recovery invariants must remain intact.
 
 No third-party dependency is adopted by this ADR. Review license, maintenance,
 vulnerabilities, resource limits and protocol compatibility before each adapter.
+
+## Schema refinement
+
+Cancellation on deletion uses a cascading foreign key to the live tenant/file
+reference: jobs and their results are removed atomically instead of retaining
+cancelled rows. Completion must update an existing current claim, never insert.
+Published file identities remain permanently reserved by CAS receipts. This
+avoids retaining extracted metadata after logical deletion; no cancellation
+audit history is promised.

@@ -70,3 +70,19 @@ shutdown belong to orchestration. Configuration is immutable and redacted
 in diagnostic strings. Actual production adapter registration, server wiring
 and architecture enforcement remain pending. A test-only service descriptor
 exercises discovery, enablement, ownership and revision rejection. CI pending.
+
+## 8.3 Durable job schema and worker port
+
+CI #133 verified the core contracts. V9 adds a tenant/logical-file scoped
+processing table with composite identity, scheduling, attempt fencing,
+result-state checks and partial due/lease indexes. The live CAS reference
+foreign key cascades removal on deletion: cancellation is represented by
+absence of the job and result, not a retained CANCELLED tombstone. Permanent
+CAS publication receipts prevent reuse of published logical IDs. This is a
+privacy-oriented refinement of ADR 0007; durable cancellation history is
+not retained. Late completion must be a conditional update, never an upsert.
+The worker-facing ProcessingJobRepository separates claim/complete/fail/read
+from transaction-local publication and deletion. Database clock is authoritative.
+Result JSON storage is capped at 128 KiB encoded; core limits still apply.
+V9 is schema only: no automatic job creation, worker implementation, or
+runtime enablement yet. Migration/schema tests and CI pending.
