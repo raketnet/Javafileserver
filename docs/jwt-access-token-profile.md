@@ -32,3 +32,15 @@ and exact key ID; maximum compact token length 16384 characters, clock skew
 0–120 seconds, maximum lifetime up to one hour. Unknown scopes grant nothing.
 No network calls, HTTP integration or dynamic key rotation yet. Dependency
 resolution, regression and vulnerability qualification remain pending.
+
+## Key resolution
+
+RsaKeyResolver separates trusted key lookup from JWT verification. The static
+constructor remains available. CachedJwksResolver accepts a trusted source,
+serializes refresh, caps JSON length at 65536 characters and key count at 64,
+rejects duplicate IDs, filters public RSA signing/verification keys, and
+throttles unknown-key refresh. Cache TTL is at most 15 minutes; refresh interval
+is at least one second. A failed refresh never permits use of expired keys;
+previously cached unexpired known keys remain usable until expiry. The source
+must enforce transport deadlines and response byte limits; HTTPS source and
+HTTP composition are not implemented yet. Tests and CI qualification pending.

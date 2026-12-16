@@ -9,20 +9,23 @@ import java.security.interfaces.RSAPublicKey;
 import java.time.*;
 import java.util.*;
 
-/** Strict access-token profile with trusted static RSA verification key. */
+/** Strict access-token profile with trusted RSA key resolution. */
 public final class JwtAuthenticator implements TokenAuthenticator {
-    private final String issuer,audience,keyId;
-    private final RSAPublicKey key;
+    private final String issuer,audience;
+    private final RsaKeyResolver keys;
     private final Clock clock;
     private final Duration skew,maxLifetime;
 
     public JwtAuthenticator(String issuer,String audience,String keyId,RSAPublicKey key,
                             Clock clock,Duration skew,Duration maxLifetime) {
+        this(issuer,audience,staticKey(keyId,key),clock,skew,maxLifetime);
+    }
+
+    public JwtAuthenticator(String issuer,String audience,RsaKeyResolver keys,
+                            Clock clock,Duration skew,Duration maxLifetime) {
         this.issuer=required(issuer);
         this.audience=required(audience);
-        this.keyId=required(keyId);
-        this.key=Objects.requireNonNull(key);
-        if(key.getModulus().bitLength()<2048) throw new IllegalArgumentException("RSA key too short");
+        this.keys=Objects.requireNonNull(keys);
         this.clock=Objects.requireNonNull(clock);
         this.skew=Objects.requireNonNull(skew);
         this.maxLifetime=Objects.requireNonNull(maxLifetime);
@@ -30,6 +33,13 @@ public final class JwtAuthenticator implements TokenAuthenticator {
                 || maxLifetime.isNegative() || maxLifetime.isZero()
                 || maxLifetime.compareTo(Duration.ofHours(1))>0)
             throw new IllegalArgumentException("Invalid JWT time limits");
+    }
+
+    private static RsaKeyResolver staticKey(String id,RSAPublicKey key) {
+        required(id);
+        Objects.requireNonNull(key);
+        if(key.getModulus().bitLength()<2048) throw new IllegalArgumentException("RSA key too short");
+        return kid -> id.equals(kid)?key:null;
     }
 
     private static String required(String value) {
@@ -44,12 +54,13 @@ public final class JwtAuthenticator implements TokenAuthenticator {
             var jwt=SignedJWT.parse(token);
             var header=jwt.getHeader();
             var type=header.getType();
-            if(!JWSAlgorithm.RS256.equals(header.getAlgorithm()) || !keyId.equals(header.getKeyID())
+            if(!JWSAlgorithm.RS256.equals(header.getAlgorithm()) || header.getKeyID()==null || header.getKeyID().isBlank() || header.getKeyID().length()>256
                     || type==null || !Set.of("at+jwt","application/at+jwt").contains(type.toString().toLowerCase(Locale.ROOT))
                     || (header.getCriticalParams()!=null && !header.getCriticalParams().isEmpty())
                     || header.getJWKURL()!=null || header.getJWK()!=null || header.getX509CertURL()!=null)
                 throw new AuthenticationException();
-            if(!jwt.verify(new RSASSAVerifier(key))) throw new AuthenticationException();
+            RSAPublicKey key=keys.resolve(header.getKeyID());
+            if(key==null || key.getModulus().bitLength()<2048 || !jwt.verify(new RSASSAVerifier(key))) throw new AuthenticationException();
             var claims=jwt.getJWTClaimsSet();
             if(!issuer.equals(claims.getIssuer()) || !claims.getAudience().contains(audience))
                 throw new AuthenticationException();
