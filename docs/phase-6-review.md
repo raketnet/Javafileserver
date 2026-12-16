@@ -39,3 +39,19 @@ regression tests. Sustained sweep backlog/cost measurement remains outstanding.
 Dependency inventory and report-only scanning completed in run 49656553274.
 Detailed CVE and transitive license review remains pending; a successful scan
 execution is not a clean vulnerability result. See dependency-review.md.
+
+## Final experimental feature review
+
+CI #104 passed full Maven verify and packaged smoke, including all 12
+architecture rules, HTTP integration, real SeaweedFS adapter tests, CAS-S3
+migration and reconciliation. Two opt-in benchmark tests were skipped by
+standard CI as designed; the earlier 72-scenario comparison passed separately.
+Javalin 7.3.0 replaces Javalin 6 and uses Jetty 12; storage modules are unchanged
+by that migration. Dependency scan run 49731300244 reports zero Maven findings
+versus 73 initially. Container scan still reports 33 medium/low/unknown findings.
+
+Ready for review as an opt-in experimental single-host feature, not production.
+No merge approval implied. Actual network partitions, coordinated restore,
+remote packaged HTTP end-to-end testing, sustained reconciliation cost,
+container security and distributed fencing remain explicitly unqualified.
+Authentication/authorization is required before untrusted exposure (phase 7).

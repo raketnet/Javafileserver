@@ -187,3 +187,14 @@ existing HTTP API paths are unchanged. Retain the existing parent Jackson
 BOM for now; verify JSON serialization compatibility and runtime resolution.
 Full CI and rescanning must pass before declaring the remaining findings fixed.
 See https://javalin.io/migration-guide-javalin-6-to-7 .
+
+## Verified remediation results
+
+CI #104 passed full Maven verify and executable JAR smoke test after Javalin
+7.3.0 migration. Scan run 49731300244 reports zero Maven findings, compared
+with 73 initially and five after the first remediation batch. This is the
+scanner result for the resolved aggregate SBOM, not a proof of absence of
+vulnerabilities. SeaweedFS 4.57 still reports 33 findings (12 medium, 12 low,
+9 unknown); development/test use only pending image remediation and review.
+First-party licensing, shaded artifact inventory and production supply-chain
+qualification remain separate gates.
