@@ -177,3 +177,13 @@ content, persisted results, restart, tenant isolation and deletion while retaini
 read access to the surviving logical file. No production code or dependency
 changes. Remote test CI remains pending; this does not qualify production
 remote processing or complete operational recovery gates.
+
+## Runtime shutdown review
+
+CI #145 passed after the remote integration coverage and managed-storage shutdown
+fix. Normal close now drains the processing scheduler before closing shared CAS
+resources, matching startup failure cleanup. A local integration regression
+captures the two newly created processing threads and checks that both terminate
+after storage close; this assumes the default non-parallel test execution.
+Regression CI pending. Hard processor deadlines, parser isolation, operational
+metrics and full recovery qualification remain open gates (8.4–8.8).
