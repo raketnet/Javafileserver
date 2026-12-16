@@ -7,13 +7,21 @@ import tempfile
 import argparse
 import shutil
 import importlib.util
+import uuid
 
 root = pathlib.Path(__file__).resolve().parents[1]
 jar = root / "riddler-parser-runtime/target/riddler-parser-runtime-3.0.0-SNAPSHOT-standalone.jar"
 assert jar.is_file(), "Standalone parser artifact missing"
 parser = argparse.ArgumentParser()
-parser.add_argument("--systemd", action="store_true", help="Administrator-only disposable Linux qualification")
+mode = parser.add_mutually_exclusive_group()
+mode.add_argument("--container", choices=["podman", "docker"], help="Local container qualification")
+mode.add_argument("--systemd", action="store_true", help="Administrator-only disposable Linux qualification")
 args = parser.parse_args()
+if args.container:
+    runtime = shutil.which(args.container)
+    assert runtime, 'Container runtime unavailable'
+    image = subprocess.check_output([runtime, 'image', 'inspect', '--format', '{{.Id}}', 'riddler-parser:qualification'], text=True, timeout=15).strip()
+    assert image.startswith('sha256:') and len(image) == 71, 'Expected immutable local image ID'
 if args.systemd:
     spec = importlib.util.spec_from_file_location("qualification", root / "scripts/qualify-parser-linux.py")
     qualification = importlib.util.module_from_spec(spec)
@@ -51,6 +59,23 @@ with tempfile.TemporaryDirectory(prefix="riddler-parser-", dir="/var/lib" if arg
         staged.chmod(0o644)
 
     def exchange(data):
+        if args.container:
+            name = "riddler-parser-" + uuid.uuid4().hex
+            try:
+                return subprocess.run(
+                    [runtime, "run", "--name", name, "--pull=never", "-i",
+                     "--network=none", "--read-only", "--cap-drop=ALL",
+                     "--security-opt=no-new-privileges", "--memory=256m",
+                     "--memory-swap=256m", "--cpus=1", "--pids-limit=64",
+                     "--tmpfs", "/tmp:rw,noexec,nosuid,nodev,size=32m",
+                     "--user=10001:10001", "--log-driver=none", image],
+                    input=struct.pack(">Iq", 0x52445031, len(data)) + data,
+                    stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                    timeout=30, check=False,
+                )
+            finally:
+                subprocess.run([runtime, "rm", "-f", name], check=True,
+                               stdout=subprocess.DEVNULL, timeout=10)
         if args.systemd:
             return qualification.isolated_run(
                 [java, "-XX:+UseSerialGC", "-XX:ActiveProcessorCount=1", "-Xmx128m",

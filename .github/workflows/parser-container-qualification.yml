@@ -1,0 +1,28 @@
+name: Parser container qualification
+on:
+  push:
+    branches: [phase-8-isolated-extraction]
+    paths:
+      - 'riddler-parser-runtime/**'
+      - 'scripts/smoke-test-parser.py'
+      - '.github/workflows/parser-container-qualification.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  parser-container:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Build parser and fixtures
+        run: mvn -B -pl riddler-parser-runtime -am clean verify
+      - name: Build qualification image
+        run: docker build -t riddler-parser:qualification riddler-parser-runtime
+      - name: Exercise all formats in isolated containers
+        run: python3 scripts/smoke-test-parser.py --container docker

@@ -96,3 +96,18 @@ leader exit and unit cleanup, using PID plus kernel start time. These bounded
 qualification workloads run only on a disposable administrator-controlled host.
 They do not attest production launcher identity, all descendant races or full
 filesystem/IPC containment. Actual workflow execution remains pending.
+
+## OCI container alternative (selected next implementation path)
+
+The standalone parser has a dedicated Dockerfile, non-root UID and fixed JVM
+entrypoint. Build after Maven verify with `podman build -t riddler-parser:qualification riddler-parser-runtime` (or docker build). Run
+`python3 scripts/smoke-test-parser.py --container podman` (or docker).
+Each fixture uses a fresh named container, immutable local image ID, no network,
+read-only root, dropped capabilities, no-new-privileges, bounded tmpfs, memory,
+CPU and PID limits. The host test forces container removal even after timeout.
+A push-triggered CI workflow exercises Docker on a disposable hosted runner.
+The base image tag is not yet digest-pinned; CI is not evidence of rootless
+production enforcement. Rootless Podman is the preferred deployment candidate.
+No runtime socket mount or production wiring is authorized by this change.
+Java lifecycle adapter, effective policy attestation and negative containment
+qualification remain required; no unrestricted fallback is acceptable.
