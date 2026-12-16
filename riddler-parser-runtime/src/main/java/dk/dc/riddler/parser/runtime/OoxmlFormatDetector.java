@@ -23,6 +23,7 @@ final class OoxmlFormatDetector {
     }
 
     static <T> T withPackage(byte[] content,PackageOperation<T> operation)throws IOException{
+        ZipExpansionGuard.validate(content);
         OoxmlPackageGuard.configure();
         try(var pack=OPCPackage.open(new ByteArrayInputStream(content))){
             return operation.apply(OoxmlPackageGuard.detectFormat(pack),pack);

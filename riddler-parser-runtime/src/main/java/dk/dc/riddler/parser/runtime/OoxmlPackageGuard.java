@@ -11,8 +11,8 @@ final class OoxmlPackageGuard {
 
     static void configure(){
         ZipSecureFile.setMinInflateRatio(0.01);
-        ZipSecureFile.setMaxEntrySize(16L*1024*1024);
-        ZipSecureFile.setMaxFileCount(1000);
+        ZipSecureFile.setMaxEntrySize(ZipExpansionGuard.MAX_ENTRY_BYTES);
+        ZipSecureFile.setMaxFileCount(ZipExpansionGuard.MAX_ENTRIES);
     }
 
     static void validateWord(OPCPackage document)throws IOException{

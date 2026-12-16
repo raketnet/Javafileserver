@@ -386,3 +386,12 @@ Detection and extraction share one opened package. The outer scope closes
 packages on failure, including when model construction fails; POI model
 closure can also close the package. Standalone extractor calls use the same
 validated package path. CI and performance measurements remain pending.
+
+Parser CI #203 passed OOXML lifecycle refactoring. ZipExpansionGuard streams
+local ZIP entries before OPCPackage.open, counting actual inflated bytes with
+limits of 1000 entries, 16 MiB per entry and 64 MiB total. POI's own inflate
+ratio and entry limits remain enabled. This adds a decompression pass and does
+not establish strict local/central-directory equivalence or bound all library
+allocations. OS isolation and adversarial ZIP qualification remain necessary.
+Tests cover exact limits, aggregate overflow, entry count and invalid input.
+CI pending.
