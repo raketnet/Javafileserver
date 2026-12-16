@@ -11,10 +11,14 @@ public final class TikaProcessorProvider implements ProcessorProvider {
         return "tika";
     }
 
-    @Override public ContentProcessor open(ProcessorConfiguration configuration) {
+    @Override public void validateConfiguration(ProcessorConfiguration configuration) {
         Objects.requireNonNull(configuration,"configuration");
         if(!configuration.values().isEmpty())
             throw new IllegalArgumentException("Unsupported Tika processor configuration");
+    }
+
+    @Override public ContentProcessor open(ProcessorConfiguration configuration) {
+        validateConfiguration(configuration);
         return new TikaContentProcessor();
     }
 }
