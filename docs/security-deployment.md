@@ -34,7 +34,7 @@ server lifecycle with signed RSA tokens, a deterministic trusted key resolver
 and fixed clock. It covers wrong-tenant, invalid signature, missing credentials,
 read-only mutation denial, valid upload/read/delete and disabled diagnostic
 routes. The package-local composition seam does not change public startup or
-accept request-controlled keys. CI pending. This does not qualify real HTTPS
+accept request-controlled keys. CI #121 passed. This does not qualify real HTTPS
 JWKS transport, issuer interoperability, or CAS-S3 HTTP deployment.
 
 ## Authorization decision telemetry
@@ -48,4 +48,16 @@ operation. Logging failures cannot grant access or change a decision.
 This is diagnostic security telemetry, not a durable compliance audit trail;
 actor attribution, retention, integrity, rate limiting and log-flood protection
 remain operational gates. Proxy and generic exception logging need separate
-review. HTTP regression asserts outcome counts; CI pending.
+review. HTTP regression asserts outcome counts; CI #121 passed.
+
+## Authentication admission
+
+RequestSecurity owns one fail-fast admission gate per secured controller
+(instance per server). At most 16 token verification operations may run at
+once, including JWKS lookup and cache lock wait. Excess work receives HTTP
+503 with Retry-After: 1 and a fixed OVERLOADED audit outcome. Permits are
+released on success and failure. Malformed credentials are rejected before
+admission. This is a fixed initial limit, not a measured tuning recommendation.
+It is not a request-rate limit, connection limit, full request concurrency
+limit or DoS guarantee. Reverse proxy limits, log-flood protection and
+load qualification remain required. CI for this change pending.

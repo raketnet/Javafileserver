@@ -9,6 +9,7 @@ public final class RequestSecurity {
     private final TokenAuthenticator authenticator;
     private final AuthorizationPolicy policy;
     private final SecurityAudit audit;
+    private final AuthenticationAdmission admission=new AuthenticationAdmission(16);
 
     public RequestSecurity(TokenAuthenticator authenticator, AuthorizationPolicy policy) {
         this(authenticator,policy,SecurityAudit.logging());
@@ -26,6 +27,9 @@ public final class RequestSecurity {
             policy.require(identity,permission);
             record(permission,SecurityAudit.Outcome.GRANTED);
             return identity;
+        } catch(AuthenticationCapacityException e) {
+            record(permission,SecurityAudit.Outcome.OVERLOADED);
+            throw e;
         } catch(AuthenticationException e) {
             record(permission,SecurityAudit.Outcome.INVALID_CREDENTIALS);
             throw e;
@@ -51,7 +55,7 @@ public final class RequestSecurity {
         String token=header.substring(7);
         if(token.isEmpty() || token.chars().anyMatch(Character::isWhitespace))
             throw new AuthenticationException();
-        SecurityContext identity=authenticator.authenticate(token);
+        SecurityContext identity=admission.authenticate(authenticator,token);
         if(identity==null) throw new AuthenticationException();
         return identity;
     }

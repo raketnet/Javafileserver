@@ -6,7 +6,7 @@ import org.slf4j.LoggerFactory;
 /** Fixed-cardinality security decisions; no request values or identity claims. */
 @FunctionalInterface
 public interface SecurityAudit {
-    enum Outcome { GRANTED, INVALID_CREDENTIALS, DENIED }
+    enum Outcome { GRANTED, INVALID_CREDENTIALS, DENIED, OVERLOADED }
 
     void record(Permission permission, Outcome outcome);
 
