@@ -79,6 +79,26 @@ class IsolatedTikaProcessTest {
         assertEquals("Hello world\n",extract(processor,"Hello world\n").attributes().get("text"));
     }
 
+    @Test void extractsOfficeFormatsThroughRealChildProcess()throws IOException{
+        var processor=processor();
+        var word=extract(processor,DocxExtractorTest.docx("Riddler Word integration"));
+        assertEquals(DocxExtractor.MIME,word.attributes().get("detectedMimeType"));
+        assertTrue(word.attributes().get("text").contains("Riddler Word integration"));
+        var excel=extract(processor,XlsxExtractorTest.workbook("Riddler Excel integration"));
+        assertEquals(XlsxExtractor.MIME,excel.attributes().get("detectedMimeType"));
+        assertTrue(excel.attributes().get("text").contains("Riddler Excel integration"));
+        assertTrue(excel.attributes().get("text").contains("123.0"));
+        var powerpoint=extract(processor,PptxExtractorTest.presentation("Riddler PowerPoint integration"));
+        assertEquals(PptxExtractor.MIME,powerpoint.attributes().get("detectedMimeType"));
+        assertTrue(powerpoint.attributes().get("text").contains("Riddler PowerPoint integration"));
+        var longWord=extract(processor,DocxExtractorTest.docx("hello ".repeat(800)));
+        assertEquals(ParserResponse.MAX_TEXT_LENGTH,longWord.attributes().get("text").length());
+        assertEquals("true",longWord.attributes().get("truncated"));
+        byte[] damaged=java.util.Arrays.copyOf(DocxExtractorTest.docx("damaged"),100);
+        assertThrows(IOException.class,()->extract(processor,damaged));
+        assertEquals("Hello world\n",extract(processor,"Hello world\n").attributes().get("text"));
+    }
+
     @Test void rejectsUnsupportedContentAndRecovers()throws IOException{
         {
             var processor=processor();

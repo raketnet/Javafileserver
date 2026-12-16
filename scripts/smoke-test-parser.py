@@ -59,6 +59,21 @@ with tempfile.TemporaryDirectory() as work:
     assert pdf["detectedMimeType"] == "application/pdf"
     assert "Riddler PDF smoke test" in pdf["text"]
     assert pdf["truncated"] is False
+    fixtures = jar.parent / "office-smoke-fixtures"
+    office_formats = [
+        ("sample.docx", "wordprocessingml.document", "Riddler Word smoke test"),
+        ("sample.xlsx", "spreadsheetml.sheet", "Riddler Excel smoke test"),
+        ("sample.pptx", "presentationml.presentation", "Riddler PowerPoint smoke test"),
+    ]
+    for filename, mime, expected in office_formats:
+        data = (fixtures / filename).read_bytes()
+        office = extract(data)
+        assert office["detectedMimeType"] == "application/vnd.openxmlformats-officedocument." + mime
+        assert expected in office["text"] and office["truncated"] is False
+        if filename.endswith(".xlsx"):
+            assert "123.0" in office["text"], "Cached formula result missing"
+        rejected_office = exchange(data[:100])
+        assert rejected_office.returncode != 0 and not rejected_office.stdout
     rejected = exchange(b"%PDF-1.7\n")
     assert rejected.returncode != 0 and not rejected.stdout
     assert extract(b"Hello world\n")["text"] == "Hello world\n"

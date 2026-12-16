@@ -421,3 +421,12 @@ to the central directory. Tests cover descriptor mismatch and unreferenced
 bytes. The policy deliberately rejects padded archives and ambiguous signed
 versus unsigned descriptors. Parser differential and resource qualification
 remain necessary. CI pending.
+
+Parser CI #207 passed the ZIP descriptor and range checks. Office coverage
+now exercises DOCX/XLSX/PPTX via the real supervised child JVM, including
+misleading file metadata, cached formula values, truncation and recovery
+after malformed input. Maven tests emit POI-generated fixtures under the
+parser module target directory; the standalone smoke script requires these
+fixtures from a preceding clean verify and checks all three formats via
+java -jar with a 128 MiB heap. This tests packaging and protocol behavior,
+not OS containment or broad Office compatibility. CI pending.
