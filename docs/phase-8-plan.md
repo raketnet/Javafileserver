@@ -201,3 +201,14 @@ Dependency tree and vulnerability scanning still require CI verification,
 including inherited BOM compatibility. Initial adapter will restrict input and
 output; actual hostile document parsing requires supervised process isolation
 with OS resource and network limits. No production enablement yet.
+
+## Bounded MIME observation
+
+CI #151 passed the initial Tika module build. TikaContentProcessor now uses
+MimeTypes directly on a byte-array sample of at most 64 KiB, without filename
+or declared MIME hints. It rejects a truncated sample, does not close the
+caller stream, and reports detectedMimeType, sampleBytes and sampleLimited
+with NOT_APPLICABLE verdict. Prefix detection is advisory, not complete file
+validation; it may miss container-specific types. Unit tests cover PDF magic,
+read budget, ownership and truncation. CI pending. No provider registration,
+server packaging, document parsing or production isolation is introduced yet.
