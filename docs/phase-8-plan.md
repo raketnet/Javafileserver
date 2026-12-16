@@ -520,3 +520,9 @@ idle, handled, error. Handled means a claimed job was processed or a failure
 transition attempted; it is not a successful verdict counter. No file or tenant
 labels. Metrics failures cannot stop the polling loop. Unit coverage added;
 CI pending. Durable transition metrics and deployment qualification remain open.
+
+Worker transition counters record confirmed complete/retry/failed outcomes,
+fenced writes and repository exceptions. Repository exceptions may represent
+ambiguous commits and are not counted as confirmed transitions. Expired claims
+marked terminal by repository recovery are not included. Counters are process-local,
+not a durable audit ledger. No identifiers in labels. CI pending.

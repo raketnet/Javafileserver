@@ -5,5 +5,7 @@ package dk.dc.riddler.service.processing;
 public interface ProcessingTelemetry {
     enum Outcome { IDLE, HANDLED, ERROR }
     ProcessingTelemetry NONE=(outcome,nanos)->{};
+    enum Transition { COMPLETED, RETRY, FAILED, FENCED, REPOSITORY_ERROR }
+    default void transition(Transition transition){}
     void tick(Outcome outcome,long elapsedNanos);
 }

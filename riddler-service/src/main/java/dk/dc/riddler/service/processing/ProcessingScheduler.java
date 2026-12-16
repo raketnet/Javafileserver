@@ -14,6 +14,7 @@ public final class ProcessingScheduler implements AutoCloseable {
     interface Slot { boolean runOnce() throws IOException; }
 
     private final List<Slot> slots;
+    private List<ProcessingWorker> workers=List.of();
     private ProcessingTelemetry telemetry;
     private final ScheduledThreadPoolExecutor executor;
     private final long intervalMillis,shutdownMillis;
@@ -25,6 +26,7 @@ public final class ProcessingScheduler implements AutoCloseable {
 
     public ProcessingScheduler(List<ProcessingWorker> workers,Duration interval,Duration shutdownTimeout,ProcessingTelemetry telemetry){
         this(toSlots(workers),interval,shutdownTimeout,telemetry,true);
+        this.workers=List.copyOf(workers);
     }
 
     private static List<Slot> toSlots(List<ProcessingWorker> workers){
@@ -65,7 +67,11 @@ public final class ProcessingScheduler implements AutoCloseable {
         if(started)return;
         telemetry=Objects.requireNonNull(instrumentation);
         started=true;
-        for(var slot:slots)executor.scheduleWithFixedDelay(()->tick(slot),0,intervalMillis,TimeUnit.MILLISECONDS);
+        if(workers.isEmpty()){
+            for(var slot:slots)executor.scheduleWithFixedDelay(()->tick(slot),0,intervalMillis,TimeUnit.MILLISECONDS);
+        }else{
+            for(var worker:workers)executor.scheduleWithFixedDelay(()->tick(()->worker.runOnce(telemetry)),0,intervalMillis,TimeUnit.MILLISECONDS);
+        }
     }
 
     private void tick(Slot slot){

@@ -14,7 +14,11 @@ class ProcessingMetricsTest {
             assertEquals(1,registry.get("riddler.processing.tick").tag("outcome","handled").timer().count());
             assertEquals(1,registry.get("riddler.processing.tick").tag("outcome","error").timer().count());
             assertEquals(0,registry.get("riddler.processing.tick").tag("outcome","idle").timer().count());
-            assertEquals(3,registry.getMeters().size());
+            metrics.transition(dk.dc.riddler.service.processing.ProcessingTelemetry.Transition.COMPLETED);
+            metrics.transition(dk.dc.riddler.service.processing.ProcessingTelemetry.Transition.FENCED);
+            assertEquals(1,registry.get("riddler.processing.transition").tag("outcome","completed").counter().count());
+            assertEquals(1,registry.get("riddler.processing.transition").tag("outcome","fenced").counter().count());
+            assertEquals(8,registry.getMeters().size());
         }
     }
 }
