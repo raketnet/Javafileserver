@@ -86,3 +86,13 @@ from transaction-local publication and deletion. Database clock is authoritative
 Result JSON storage is capped at 128 KiB encoded; core limits still apply.
 V9 is schema only: no automatic job creation, worker implementation, or
 runtime enablement yet. Migration/schema tests and CI pending.
+
+## PostgreSQL worker repository
+
+PostgresProcessingJobRepository borrows a DataSource and uses bounded transactions,
+SKIP LOCKED claim selection, fresh database-generated attempt IDs, database-time
+leases and bounded exhaustion cleanup. Completion/failure are conditional updates
+on tenant, file, processor revision, attempt ID, attempt number and live lease.
+Results use parameterized PostgreSQL JSON object construction, no new serializer.
+Reads are tenant-scoped and bounded. CI #134 verified the SPI. Repository integration
+tests, transactional enqueue, and worker runtime remain pending; no activation yet.
