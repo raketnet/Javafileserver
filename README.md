@@ -140,6 +140,7 @@ be qualified before untrusted exposure. See [security deployment](docs/security-
 | GET | /api/v1/files/{id}/metadata | files:read |
 | GET | /api/v1/files/{id} | files:read |
 | DELETE | /api/v1/files/{id} | files:delete |
+| GET | /api/v1/files/{id}/processing?limit=16&offset=0 | files:read (secured CAS only) |
 
 Example authenticated calls (TOKEN is a valid access token obtained from your
 identity provider; keep it secret):
@@ -286,6 +287,6 @@ Keep coordinated database and binary backups. Never reuse namespace markers,
 switch providers against existing data or run multiple active coordinators.
 Logical deletion is permanent. CAS-S3 reconciliation retains generation
 tombstones. No malware quarantine, distributed fencing or production SLA is
-provided. Content processing is not yet available in the server.
+provided. Production extraction and malware scanning are not enabled. Secured CAS exposes read-only experimental processing status.
 
 For development and contribution details, see the [roadmap](docs/roadmap.md).

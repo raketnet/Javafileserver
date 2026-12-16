@@ -2,6 +2,8 @@ package dk.dc.riddler.composed;
 
 import dk.dc.riddler.core.*;
 import dk.dc.riddler.core.cas.CasTelemetry;
+import dk.dc.riddler.core.cas.TenantId;
+import dk.dc.riddler.core.processing.*;
 import dk.dc.riddler.service.*;
 import dk.dc.riddler.service.processing.ProcessingScheduler;
 import dk.dc.riddler.spi.StorageConfiguration;
@@ -19,8 +21,8 @@ final class CasRuntime {
         Opened open(CasTelemetry telemetry) throws IOException;
     }
     record Opened(DeduplicationCoordinator coordinator,GarbageCollector.CleanupTask reconciliation,
-                  Duration reconciliationInterval,int reconciliationBatch,ProcessingScheduler processing) {
-        Opened(DeduplicationCoordinator coordinator) { this(coordinator,null,null,0,null); }
+                  Duration reconciliationInterval,int reconciliationBatch,ProcessingScheduler processing, TenantId tenant, ProcessingJobRepository jobs) {
+        Opened(DeduplicationCoordinator coordinator) { this(coordinator,null,null,0,null,null,null); }
     }
 
     static FileStorage open(StorageConfiguration configuration,Duration interval,int batch,Opener opener) throws IOException {
@@ -47,7 +49,7 @@ final class CasRuntime {
             }
             collector.start();
             if(opened.processing()!=null) opened.processing().start();
-            return new ManagedStorage(coordinator,collector,reconciliation,metrics,endpoint,opened.processing());
+            return new ManagedStorage(coordinator,collector,reconciliation,metrics,endpoint,opened.processing(),opened.tenant(),opened.jobs());
         } catch (IOException | RuntimeException | Error failure) {
             close(endpoint,failure);
             try { stopWorkers(opened.processing(),collector,reconciliation); }
@@ -77,8 +79,16 @@ final class CasRuntime {
         if(resource!=null) try { resource.close(); } catch(Exception e) { failure.addSuppressed(e); }
     }
 
-    private record ManagedStorage(DeduplicationCoordinator coordinator, GarbageCollector collector, GarbageCollector reconciliation, CasMetrics metrics, MetricsEndpoint endpoint, ProcessingScheduler processing)
-            implements FileStorage {
+    private record ManagedStorage(DeduplicationCoordinator coordinator, GarbageCollector collector, GarbageCollector reconciliation, CasMetrics metrics, MetricsEndpoint endpoint, ProcessingScheduler processing, TenantId tenant, ProcessingJobRepository jobs)
+            implements FileStorage, ProcessingReadPort {
+        @Override public List<ProcessingJob> listProcessing(TenantId requested,UUID id,int limit,int offset)throws IOException {
+            if(!requested.equals(tenant)||jobs==null)return List.of();
+            return jobs.list(tenant,id,limit,offset);
+        }
+        @Override public Optional<ProcessingResult> processingResult(ProcessingJobId id)throws IOException {
+            if(!id.tenant().equals(tenant)||jobs==null)return Optional.empty();
+            return jobs.result(id);
+        }
         @Override public FileRecord save(String n,String t,InputStream in) throws IOException { return metrics.upload(n,t,in); }
         @Override public Optional<FileRecord> find(UUID id) throws IOException { return coordinator.find(id); }
         @Override public List<FileRecord> list(int limit,int offset) throws IOException { return coordinator.list(limit,offset); }

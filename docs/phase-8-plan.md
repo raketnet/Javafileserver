@@ -495,3 +495,14 @@ loopback TCP framing, multi-chunk complete content transfer, CLEAN/INFECTED
 mapping, error responses and premature EOF against a simulated scanner.
 Actual clamd service configuration and engine behavior remain unqualified;
 this is protocol integration coverage only. CI pending.
+
+## 8.6 Processing query API
+
+Added a read-only storage capability and secured query service, wired into
+local and remote CAS runtime and authenticated HTTP only. GET
+/api/v1/files/{id}/processing requires files:read and the configured tenant,
+returns up to 16 projected jobs including available observations, omits
+worker claim tokens and tenant IDs, and disables response caching. Visibility
+is checked before and after the query; concurrent deletion is not a single
+transactional snapshot. No processor activation. API and CAS integration
+regression coverage remains to be added; CI pending.

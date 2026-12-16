@@ -73,7 +73,7 @@ public final class CasS3StorageProvider implements StorageProvider {
             var sweep=new RemoteReconciliation(c.tenant(),repo,blobs,owner);
             var coordinator=DeduplicationCoordinator.recoverAndOpen(c.tenant(),repo,blobs,owner,
                     c.maxBytes(),c.maxConcurrent(),c.byteBudget(),telemetry);
-            return new CasRuntime.Opened(coordinator,sweep::batch,s.interval(),s.batch(),processing.scheduler(c.tenant(),repo,coordinator));
+            return new CasRuntime.Opened(coordinator,sweep::batch,s.interval(),s.batch(),processing.scheduler(c.tenant(),repo,coordinator),c.tenant(),repo.processingJobs());
         } catch(IOException | RuntimeException | Error failure) {
             close(blobs,failure); close(repo,failure); close(owner,failure);
             throw failure;

@@ -71,7 +71,7 @@ public final class CasStorageProvider implements StorageProvider {
             blobs = new FilesystemBlobStore(s.root(),s.maxBytes());
             blobs.recoverStaging();
             var coordinator=DeduplicationCoordinator.recoverAndOpen(s.tenant(),repo,blobs,owner,s.maxBytes(),s.maxConcurrent(),s.byteBudget(),telemetry);
-            return new CasRuntime.Opened(coordinator,null,null,0,processing.scheduler(s.tenant(),repo,coordinator));
+            return new CasRuntime.Opened(coordinator,null,null,0,processing.scheduler(s.tenant(),repo,coordinator),s.tenant(),repo.processingJobs());
         } catch (IOException | RuntimeException | Error failure) {
             close(blobs,failure); close(repo,failure); close(owner,failure);
             throw failure;

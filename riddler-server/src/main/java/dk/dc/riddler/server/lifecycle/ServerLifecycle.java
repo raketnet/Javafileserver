@@ -52,8 +52,10 @@ public final class ServerLifecycle implements AutoCloseable {
                     new HealthController().register(c, service);
                     new OpenApiController().register(c);
                 } else {
-                    new SecuredFileController(new SecuredFileService(service,policy),
-                            new RequestSecurity(authenticator,policy)).register(c);
+                    var requestSecurity=new RequestSecurity(authenticator,policy);
+                    new SecuredFileController(new SecuredFileService(service,policy),requestSecurity).register(c);
+                    if(storage instanceof dk.dc.riddler.core.processing.ProcessingReadPort)
+                        new ProcessingController(new ProcessingQueryService(storage,policy),requestSecurity).register(c);
                     c.routes.get("/health/live",ctx->ctx.json(java.util.Map.of("status","UP")));
                 }
                 new ExceptionMapper().register(c);
