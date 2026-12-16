@@ -26,9 +26,9 @@ class TikaProcessorProviderTest {
     }
 
     @Test void rejectsUnsupportedConfigurationWithoutEchoingValues() {
-        var registry=ProcessorRegistry.discover(getClass().getClassLoader(),
-                Map.of("tika",new ProcessorConfiguration("v1",Map.of("UNKNOWN","sensitive-value"))));
-        var error=assertThrows(IllegalArgumentException.class,()->registry.open("tika","v1"));
+        var error=assertThrows(IllegalArgumentException.class,()->
+                ProcessorRegistry.discover(getClass().getClassLoader(),
+                    Map.of("tika",new ProcessorConfiguration("v1",Map.of("UNKNOWN","sensitive-value")))));
         assertFalse(error.getMessage().contains("sensitive-value"));
     }
 }
