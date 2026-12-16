@@ -269,3 +269,14 @@ parser distribution. No server activation, OS sandbox or PDF/Office extraction.
 CI #185 encountered Docker registry HTTP 401 pulling testcontainers/ryuk;
 rerun requested. New end-to-end test awaits CI. Aggregate memory and cancellation
 qualification remain required before activation.
+
+### Parser module boundaries
+
+RDP1 framing and validated response types live in riddler-parser-protocol.
+The child entry point and extraction tests live in riddler-parser-runtime.
+The runtime depends on the adapter only in test scope. Build with
+`mvn -pl riddler-parser-runtime -am package` to produce the experimental
+`riddler-parser-runtime/target/riddler-parser-runtime-3.0.0-SNAPSHOT-standalone.jar`.
+The executable consumes binary RDP1 on stdin and returns binary RDP1 on stdout.
+No server registration or OS sandbox is provided. Packaged JAR smoke testing
+and CI verification are still required.

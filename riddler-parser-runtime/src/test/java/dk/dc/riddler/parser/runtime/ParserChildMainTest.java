@@ -1,4 +1,4 @@
-package dk.dc.riddler.processing.tika;
+package dk.dc.riddler.parser.runtime;
 
 import dk.dc.riddler.parser.protocol.ParserProtocol;
 import dk.dc.riddler.parser.protocol.ParserResponse;

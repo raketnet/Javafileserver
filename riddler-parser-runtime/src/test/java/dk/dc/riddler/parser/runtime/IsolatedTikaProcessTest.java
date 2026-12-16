@@ -1,8 +1,9 @@
-package dk.dc.riddler.processing.tika;
+package dk.dc.riddler.parser.runtime;
 
 import dk.dc.riddler.parser.protocol.ParserProtocol;
 import dk.dc.riddler.parser.protocol.ParserResponse;
 
+import dk.dc.riddler.processing.tika.IsolatedTikaProcessor;
 import dk.dc.riddler.core.FileRecord;
 import dk.dc.riddler.core.cas.TenantId;
 import dk.dc.riddler.core.processing.*;
