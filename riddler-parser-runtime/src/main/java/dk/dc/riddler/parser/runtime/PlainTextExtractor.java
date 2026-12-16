@@ -15,13 +15,13 @@ final class PlainTextExtractor implements DocumentExtractor {
         var decoder=StandardCharsets.UTF_8.newDecoder()
                 .onMalformedInput(CodingErrorAction.REPORT)
                 .onUnmappableCharacter(CodingErrorAction.REPORT);
-        var text=new StringBuilder(4096);
+        var text=new StringBuilder(ParserResponse.MAX_TEXT_LENGTH);
         boolean truncated=false;
         try(var reader=new InputStreamReader(new ByteArrayInputStream(bytes),decoder)){
             char[] buffer=new char[2048];
             int count;
             while((count=reader.read(buffer))!=-1){
-                int accepted=Math.min(count,4096-text.length());
+                int accepted=Math.min(count,ParserResponse.MAX_TEXT_LENGTH-text.length());
                 text.append(buffer,0,accepted);
                 if(accepted<count)truncated=true;
             }

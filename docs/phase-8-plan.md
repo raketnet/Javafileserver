@@ -300,3 +300,11 @@ PlainTextExtractor preserves strict UTF-8 validation and bounded output; the chi
 entry point owns framing, MIME detection and extractor selection. A contention
 regression test checks rejection before input reads and slot reuse. The resource
 budget is still per adapter, not global. CI verification pending.
+
+ParserCapacity provides shared nonblocking admission before input staging.
+Public default adapters share one slot; explicitly configured worker pools must
+share the same capacity instance (1–32 slots). Each slot is a worst-case
+admission unit, not a measured memory reservation. Separate explicit budgets,
+failed process cleanup, native memory and input cancellation remain outside this
+guarantee. Text and MIME bounds are centralized in ParserResponse. Tests cover
+cross-adapter contention, failure release, exact text limit and Unicode boundaries.

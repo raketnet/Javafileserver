@@ -81,6 +81,44 @@ class IsolatedTikaProcessorTest {
         assertEquals("hello",adapter.process(job,file(0),InputStream.nullInputStream()).attributes().get("text"));
     }
 
+    @Test void sharesCapacityAcrossAdaptersAndReleasesAfterFailure()throws Exception{
+        var capacity=new ParserCapacity(1);
+        var entered=new CountDownLatch(1);
+        var release=new CountDownLatch(1);
+        var failure=new AtomicReference<Throwable>();
+        var first=new IsolatedTikaProcessor(request->{
+            entered.countDown();
+            try{
+                if(!release.await(10,TimeUnit.SECONDS))throw new IOException("Test deadline");
+            }catch(InterruptedException e){
+                Thread.currentThread().interrupt();
+                throw new InterruptedIOException("Test interrupted");
+            }
+            throw new IOException("Expected exchange failure");
+        },capacity);
+        var second=new IsolatedTikaProcessor(request->
+                response(new ParserResponse("text/plain","ok",false).toJson()),capacity);
+        Thread caller=Thread.ofPlatform().daemon().start(()->{
+            try{first.process(job,file(0),InputStream.nullInputStream());}
+            catch(Throwable error){failure.set(error);}
+        });
+        try{
+            assertTrue(entered.await(5,TimeUnit.SECONDS));
+            var unread=new InputStream(){
+                @Override public int read(){throw new AssertionError("Unexpected input read");}
+            };
+            assertEquals("Parser capacity exhausted",assertThrows(IOException.class,
+                    ()->second.process(job,file(1),unread)).getMessage());
+        }finally{
+            release.countDown();
+            caller.join(5000);
+        }
+        assertFalse(caller.isAlive());
+        assertInstanceOf(IOException.class,failure.get());
+        assertEquals("Expected exchange failure",failure.get().getMessage());
+        assertEquals("ok",second.process(job,file(0),InputStream.nullInputStream()).attributes().get("text"));
+    }
+
     @Test void rejectsInvalidInputBeforeLaunching(){
         var adapter=new IsolatedTikaProcessor(request->{throw new AssertionError("Unexpected launch");});
         assertThrows(IOException.class,()->adapter.process(job,file(ParserProtocol.MAX_INPUT+1L),InputStream.nullInputStream()));

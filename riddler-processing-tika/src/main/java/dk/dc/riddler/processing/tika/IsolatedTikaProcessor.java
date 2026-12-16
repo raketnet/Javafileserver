@@ -14,7 +14,9 @@ import java.util.concurrent.Semaphore;
 
 /** Experimental adapter; not registered for server use or qualified as an OS sandbox. */
 public final class IsolatedTikaProcessor implements ContentProcessor {
+    private static final ParserCapacity DEFAULT_CAPACITY=new ParserCapacity(1);
     private final Exchange exchange;
+    private final ParserCapacity capacity;
     private final Semaphore slot=new Semaphore(1);
 
     @FunctionalInterface
@@ -23,18 +25,30 @@ public final class IsolatedTikaProcessor implements ContentProcessor {
     }
 
     public IsolatedTikaProcessor(ProcessSupervisor supervisor){
-        this(Objects.requireNonNull(supervisor)::execute);
+        this(supervisor,DEFAULT_CAPACITY);
+    }
+
+    public IsolatedTikaProcessor(ProcessSupervisor supervisor,ParserCapacity capacity){
+        this(Objects.requireNonNull(supervisor)::execute,capacity);
     }
 
     IsolatedTikaProcessor(Exchange exchange){
+        this(exchange,new ParserCapacity(1));
+    }
+
+    IsolatedTikaProcessor(Exchange exchange,ParserCapacity capacity){
         this.exchange=Objects.requireNonNull(exchange);
+        this.capacity=Objects.requireNonNull(capacity);
     }
 
     @Override public ProcessingResult process(ProcessingJobId job,FileRecord file,InputStream content)
             throws IOException {
         if(!slot.tryAcquire())throw new IOException("Parser adapter already busy");
-        try{return processInSlot(job,file,content);}
-        finally{slot.release();}
+        try{
+            if(!capacity.tryAcquire())throw new IOException("Parser capacity exhausted");
+            try{return processInSlot(job,file,content);}
+            finally{capacity.release();}
+        }finally{slot.release();}
     }
 
     private ProcessingResult processInSlot(ProcessingJobId job,FileRecord file,InputStream content)

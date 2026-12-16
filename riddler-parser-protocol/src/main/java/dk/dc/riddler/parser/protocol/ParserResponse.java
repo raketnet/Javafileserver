@@ -7,15 +7,17 @@ import java.nio.charset.StandardCharsets;
 
 /** Strict, bounded response schema; never interprets extracted text as instructions. */
 public record ParserResponse(String detectedMimeType,String text,boolean truncated) {
+    public static final int MAX_TEXT_LENGTH=4096;
+    public static final int MAX_MIME_LENGTH=256;
     private static final JsonFactory JSON=JsonFactory.builder()
             .enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION)
             .streamReadConstraints(StreamReadConstraints.builder()
-                    .maxNestingDepth(2).maxStringLength(4096).maxNameLength(64).build())
+                    .maxNestingDepth(2).maxStringLength(MAX_TEXT_LENGTH).maxNameLength(64).build())
             .build();
 
     public ParserResponse {
         if(detectedMimeType==null||detectedMimeType.isBlank()
-                ||detectedMimeType.length()>256||text==null||text.length()>4096
+                ||detectedMimeType.length()>MAX_MIME_LENGTH||text==null||text.length()>MAX_TEXT_LENGTH
                 ||!StandardCharsets.UTF_8.newEncoder().canEncode(detectedMimeType)
                 ||!StandardCharsets.UTF_8.newEncoder().canEncode(text))
             throw new IllegalArgumentException("Invalid parser response");
