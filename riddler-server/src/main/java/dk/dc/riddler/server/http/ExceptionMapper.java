@@ -7,7 +7,6 @@ import io.javalin.config.JavalinConfig;
 import io.javalin.http.HttpResponseException;
 import org.slf4j.LoggerFactory;
 import java.util.Map;
-import java.util.Objects;
 
 public final class ExceptionMapper {
     public void register(JavalinConfig config) {
@@ -27,12 +26,12 @@ public final class ExceptionMapper {
                 (e, ctx) -> ctx.status(404).json(Map.of("error", "File not found")));
         config.routes.exception(HttpResponseException.class,
                 (e, ctx) -> ctx.status(e.getStatus()).json(Map.of("error",
-                        Objects.toString(e.getMessage(), "Invalid request"))));
+                        "Invalid request")));
         config.routes.exception(IllegalArgumentException.class,
                 (e, ctx) -> ctx.status(400).json(Map.of("error",
                         Objects.toString(e.getMessage(), "Invalid request"))));
         config.routes.exception(Exception.class, (e, ctx) -> {
-            LoggerFactory.getLogger(ExceptionMapper.class).error("Request failed", e);
+            LoggerFactory.getLogger(ExceptionMapper.class).error("Request failed (details suppressed)");
             ctx.status(500).json(Map.of("error", "Internal server error"));
         });
     }

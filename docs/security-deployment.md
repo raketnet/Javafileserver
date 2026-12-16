@@ -20,9 +20,8 @@ cannot be reached via ordinary published ports. The optional full profile
 does not publish HTTP pending a deliberate container network design. Run
 the executable JVM on the host for local HTTP development.
 
-Security qualification remains incomplete: real issuer TLS/JWKS and
-signed-token CAS integration, proxy behavior, audit and DoS safeguards,
-container deployment and dependency review are subsequent gates.
+Security qualification remains incomplete: real issuer TLS/JWKS, proxy behavior, durable audit and DoS qualification,
+container deployment and remaining dependency review are subsequent gates.
 
 ## Signed-token integration gate
 
@@ -79,4 +78,15 @@ permission/outcome combination per one-second window, plus a suppression
 summary on the next event after rollover. Suppressed counts saturate at long
 maximum; no periodic flush, durable delivery or full audit trail is promised.
 Custom audit sinks retain their existing contract. Rate-limited requests use
-RATE_LIMITED. Unit and HTTP regression tests are included; CI pending.
+RATE_LIMITED. Unit and HTTP regression tests are included; CI #123 passed.
+
+## HTTP error disclosure
+
+HTTP exception mapping returns fixed messages for invalid input and generic
+HTTP exceptions, preserving status codes. Unexpected failures log a fixed
+message without exception text or stack trace at the request boundary.
+This deliberately trades diagnostic detail for reduced disclosure of input,
+credentials and backend details. Other component logs, proxy logging, generic
+error log flooding and production incident diagnostics remain review items.
+Regression tests cover attacker-controlled exception messages and 500 responses.
+CI pending.
