@@ -90,3 +90,15 @@ credentials and backend details. Other component logs, proxy logging, generic
 error log flooding and production incident diagnostics remain review items.
 Regression tests cover attacker-controlled exception messages and 500 responses.
 CI pending.
+
+## Real local TLS/JWKS qualification
+
+HttpsJwksIntegrationTest provisions an ephemeral self-signed localhost certificate
+using JDK keytool, creates a dedicated trust store, and serves JWKS over the JDK
+HTTPS server. It verifies successful trusted TLS, rejection of untrusted certificates
+and hostname mismatch, rotation over HTTPS, redirect refusal, oversized response
+cancellation, stalled response timeout and failure after cache expiry. A package-local
+SSLContext constructor supports test trust without changing public startup or
+JVM-wide trust settings. Production continues to use normal JVM TLS trust.
+CI pending; this local protocol test does not qualify a deployed identity provider,
+reverse proxy, or full production security posture.

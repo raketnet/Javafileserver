@@ -19,6 +19,11 @@ public final class HttpsJwksSource implements CachedJwksResolver.Source {
     private final Duration timeout;
 
     public HttpsJwksSource(URI endpoint,Duration timeout) {
+        this(endpoint,timeout,null);
+    }
+
+    /** Test seam for a dedicated trust store; production uses JVM default TLS trust. */
+    HttpsJwksSource(URI endpoint,Duration timeout,javax.net.ssl.SSLContext trust) {
         this.endpoint=Objects.requireNonNull(endpoint);
         this.timeout=Objects.requireNonNull(timeout);
         if(!"https".equalsIgnoreCase(endpoint.getScheme()) || endpoint.getHost()==null
@@ -27,8 +32,10 @@ public final class HttpsJwksSource implements CachedJwksResolver.Source {
             throw new IllegalArgumentException("Invalid trusted JWKS endpoint");
         if(timeout.compareTo(Duration.ofMillis(100))<0 || timeout.compareTo(Duration.ofSeconds(10))>0)
             throw new IllegalArgumentException("Invalid JWKS timeout");
-        this.client=HttpClient.newBuilder().connectTimeout(timeout)
-                .followRedirects(HttpClient.Redirect.NEVER).build();
+        var builder=HttpClient.newBuilder().connectTimeout(timeout)
+                .followRedirects(HttpClient.Redirect.NEVER);
+        if(trust!=null) builder.sslContext(trust);
+        this.client=builder.build();
     }
 
     @Override public String fetch() throws Exception {
