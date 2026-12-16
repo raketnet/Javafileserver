@@ -430,3 +430,17 @@ parser module target directory; the standalone smoke script requires these
 fixtures from a preceding clean verify and checks all three formats via
 java -jar with a 128 MiB heap. This tests packaging and protocol behavior,
 not OS containment or broad Office compatibility. CI pending.
+
+### OS isolation contract
+
+CI #209 passed both full build and parser jobs. ProcessIsolation and
+ProcessSandbox define trusted launch and verified whole-workload termination;
+IsolationPolicy carries mandatory numerical resource budgets. The explicit
+ProcessSupervisor.isolated factory does not fall back to direct launch when
+isolation fails and disables the supervisor after failed isolated startup or
+cleanup. The original constructor remains experimental and uncontained.
+No Linux provider, sandbox verification, server activation or production
+qualification is introduced. Provider cleanup must be bounded and verified;
+launch itself remains synchronous and the cleanup budget is separate from
+execution. Regression tests cover unavailable isolation and invalid budgets.
+CI pending.

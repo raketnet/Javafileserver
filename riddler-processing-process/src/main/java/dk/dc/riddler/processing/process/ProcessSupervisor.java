@@ -21,9 +21,29 @@ public final class ProcessSupervisor {
     private final int inputLimit,outputLimit;
     private final ReentrantLock slot=new ReentrantLock();
     private boolean unusable;
+    private final ProcessIsolation isolation;
+    private final IsolationPolicy policy;
 
     public ProcessSupervisor(List<String> command,Path directory,Duration timeout,
                              int inputLimit,int outputLimit){
+        this(command,directory,timeout,inputLimit,outputLimit,null,null);
+    }
+
+    /** Explicit isolated execution path; no unrestricted fallback on failure. */
+    public static ProcessSupervisor isolated(List<String> command,Path directory,
+            Duration timeout,int inputLimit,int outputLimit,
+            ProcessIsolation isolation,IsolationPolicy policy){
+        java.util.Objects.requireNonNull(isolation);
+        java.util.Objects.requireNonNull(policy);
+        if(policy.runtimeLimit().compareTo(timeout)>0)
+            throw new IllegalArgumentException("Isolation runtime exceeds supervisor deadline");
+        return new ProcessSupervisor(command,directory,timeout,inputLimit,outputLimit,isolation,policy);
+    }
+
+    private ProcessSupervisor(List<String> command,Path directory,Duration timeout,
+            int inputLimit,int outputLimit,ProcessIsolation isolation,IsolationPolicy policy){
+        this.isolation=isolation;
+        this.policy=policy;
         this.command=List.copyOf(command);
         if(this.command.isEmpty()||!Path.of(this.command.getFirst()).isAbsolute()
                 ||!directory.isAbsolute()||timeout.compareTo(Duration.ofMillis(1))<0
@@ -54,8 +74,25 @@ public final class ProcessSupervisor {
         // OS process creation itself is synchronous and cannot be forcibly timed out here.
         ExecutorService executor=Executors.newVirtualThreadPerTaskExecutor();
         Process process;
-        try{process=builder.start();}
-        catch(IOException|RuntimeException|Error failure){executor.shutdownNow();throw failure;}
+        ProcessSandbox sandbox=null;
+        try{
+            if(isolation==null){
+                process=builder.start();
+            }else{
+                sandbox=java.util.Objects.requireNonNull(isolation.start(command,directory,policy));
+                process=java.util.Objects.requireNonNull(sandbox.process());
+            }
+        }catch(IOException|RuntimeException|Error failure){
+            executor.shutdownNow();
+            if(isolation!=null){
+                unusable=true;
+                if(sandbox!=null){
+                    try{sandbox.terminate(Duration.ofSeconds(5));}
+                    catch(IOException|RuntimeException|Error cleanup){failure.addSuppressed(cleanup);}
+                }
+            }
+            throw failure;
+        }
         boolean interrupted=false;
         Throwable primary=null;
         try{
@@ -97,7 +134,8 @@ public final class ProcessSupervisor {
         }finally{
             // Kill before waiting on pipe tasks. This is direct-child cleanup only.
             try{
-                if(process.isAlive())process.destroyForcibly();
+                if(sandbox!=null)sandbox.terminate(Duration.ofSeconds(5));
+                else if(process.isAlive())process.destroyForcibly();
                 executor.shutdownNow();
                 long cleanupDeadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(5);
                 boolean exited=false,terminated=false;
@@ -113,6 +151,7 @@ public final class ProcessSupervisor {
                     throw new IOException("Process cleanup incomplete; supervisor disabled");
                 }
             }catch(IOException|RuntimeException|Error cleanupFailure){
+                executor.shutdownNow();
                 unusable=true;
                 if(primary!=null)primary.addSuppressed(cleanupFailure);
                 else throw cleanupFailure;
