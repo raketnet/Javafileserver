@@ -51,3 +51,21 @@ Source: [storage baseline run 50112049580](https://github.com/raketnet/Javafiles
 | 256 | 12.469 | 17.061 | 688229 |
 
 P99 is the maximum of each 30-sample trial. Caller allocation excludes other SDK threads. The 64 KiB candidate warrants testing, not automatic adoption. Preserve exact byte comparison and size validation. No target network or physical disk guarantee. Full/parser #285 and filesystem #27, CAS #26, CAS-S3 #22 passed.
+
+## Current mixed local CAS workload
+
+[Run 50114888282](https://github.com/raketnet/Javafileserver/actions/runs/50114888282) at 039881c passed all nine scenarios, 9,000 composite operations, 1 MiB hot content. Selected 20% write results (sum of per-operation rates, rounded):
+
+| Workers | Composite ops/s | Save-delete P99 ms | Download P99 ms | Find P99 ms |
+| ---: | ---: | ---: | ---: | ---: |
+| 4 | 474.20 | 81.771 | 55.168 | 8.130 |
+| 8 | 474.72 | 130.258 | 61.913 | 14.564 |
+| 16 | 444.80 | 290.341 | 136.271 | 49.051 |
+
+Four workers are a reasonable tuning starting point for this runner. No
+material throughput gain at eight; tail latency rises. At sixteen the
+throughput falls. This repeats the qualitative phase 5 observation, not a
+controlled historical comparison. No caching or admission default change.
+The mixed workload does not establish remote or HTTP performance.
+Full #286 failed dependency resolution (Maven Central HTTP 429); retry
+requested, parser passed.

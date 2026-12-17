@@ -342,3 +342,7 @@ estimate. This is same-host warm-content I/O, not production network or
 end-to-end upload latency. No runtime buffer changes.
 
 Storage baseline and S3 comparison kernel passed; see [current storage results](phase-9-storage-results.md). Retain production buffer size pending measured whole-path effect. Requalify the existing local CAS mixed-workload harness on the current revision, 4/8/16 workers, 0/20/50% writes, 1000 operations each, 512 MiB heap. This is a hot-content workload without HTTP or remote storage. Avoid introducing caching or admission changes on upload-only evidence.
+
+Local mixed storage baseline passed, see phase-9-storage-results.md.
+Retain current concurrency defaults. Next qualify a buffer candidate through
+actual upload publication, rather than tuning the mirrored kernel alone.
