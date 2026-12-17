@@ -1,0 +1,51 @@
+# Phase 9 — Performance and production readiness
+
+## Objective
+Measure the existing system before optimization. Preserve Java 21, Maven,
+explicit composition, module boundaries and current security defaults.
+Phase 8 is merged; experimental processing activation remains prohibited
+until target-host gates are satisfied. Single-coordinator ownership remains
+a deliberate constraint, not a distributed HA guarantee.
+
+## Work packages
+
+| Package | Deliverable |
+| --- | --- |
+| 9.1 | Architecture/debt inventory, current diagrams and reproducible baseline scope |
+| 9.2 | Isolated JMH microbenchmarks, forked JVMs and allocation profiling |
+| 9.3 | REST workload and latency/throughput measurements |
+| 9.4 | PostgreSQL query plans and indexes, measured before/after changes |
+| 9.5 | Storage throughput, memory and deduplication cost |
+| 9.6 | Processing throughput and container startup overhead |
+| 9.7 | Resilience, coordinated backups and restore drills |
+| 9.8 | Deployment and observability validation |
+| 9.9 | Reproducible report, regression gates and remaining activation blockers |
+
+## Baseline protocol
+Record commit, JVM, heap/GC, CPU, memory, OS, storage, database and runtime
+versions, fixture seed, workload parameters and raw results. Separate cold
+and warm runs, local and remote profiles, successful and failed requests.
+Measure p50/p95/p99, successful throughput, errors, memory, allocation and
+resource saturation. Use fixed seeds and repeat runs. Do not compare
+different durability or authentication configurations as equivalent.
+
+Investigate datasets up to one million logical references, concurrency up
+to 100 clients and a 24-hour soak as capacity experiments, not promised
+SLA targets. Start smaller and scale only on a provisioned test host.
+Use disposable synthetic data, never production content or credentials.
+Do not optimize without a reproducible baseline and a correctness regression.
+
+## Initial debt inventory
+- README processing diagram was stale after phase 8; corrected in 9.1.
+- Production parser packaging and effective target-host containment remain open.
+- Single coordinator, crash recovery and coordinated restore require validation.
+- Existing phase 6 measurements are historical, not a current baseline.
+- Inspect query pagination, streaming allocations and worker scheduling before
+  proposing changes; no bottleneck is established yet.
+- Keep JMH dependencies outside production artifacts.
+
+## Exit criteria
+Document raw and summarized results, environment and limitations. All existing
+functional/security tests must remain green. Changes must preserve tenant
+isolation, durability and bounded resources. Record unqualified capabilities
+rather than claiming production readiness from a passing benchmark.

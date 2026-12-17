@@ -197,50 +197,34 @@ The JWT implementation is isolated in its own adapter module.
 Embedded callers are trusted and must enforce their own authorization boundary;
 they retain ownership of upload streams and must close download streams.
 
-### Experimental content processing
+### Content processing
 
-Content processing is developed separately from the available server file API.
-The following diagram shows the experimental extraction components and their
-intended integration boundary. The dashed connections are not enabled server
-runtime paths. The operating-system sandbox is a required deployment gate,
-not an implemented security guarantee.
+Secured CAS deployments support durable processing jobs, configurable processor
+discovery, asynchronous workers and read-only processing observations.
+The experimental extraction and ClamAV providers are not packaged as active
+production server processors.
 
 ```mermaid
 flowchart TB
-    SERVER[File server / storage service]
-    SERVER -. Future integration .-> JOBS[Durable processing jobs]
-    JOBS --> PORT[ContentProcessor SPI]
-    PORT --> TIKA[IsolatedTikaProcessor]
+    SERVER[Secured CAS server] --> JOBS[Durable processing jobs]
+    JOBS --> WORKER[Processing worker]
+    WORKER --> SPI[ContentProcessor SPI]
+    SPI -. Experimental provider .-> AV[ClamAV adapter]
+    SPI -. Experimental provider .-> TIKA[Podman Tika adapter]
     TIKA --> SUP[ProcessSupervisor]
-    TIKA --> PROTO[RDP1 protocol contracts]
-    SUP -->|Bounded stdin / stdout| CHILD
-
-    subgraph CHILD[Separate parser JVM - implemented]
-        ENTRY[ParserChildMain] --> MIME[MIME detection]
-        MIME --> TXT[Plain text]
-        MIME --> PDF[PDF text layer]
-        MIME --> ZIP[ZIP expansion and directory guards]
-        ZIP --> OOXML[OOXML format and relationship policy]
-        OOXML --> WORD[DOCX]
-        OOXML --> EXCEL[XLSX]
-        OOXML --> SLIDES[PPTX]
-        TXT --> BOUND[BoundedText]
-        PDF --> BOUND
-        WORD --> BOUND
-        EXCEL --> BOUND
-        SLIDES --> BOUND
+    SUP --> ISO[ProcessIsolation]
+    ISO --> POD[Rootless Podman container]
+    SUP <-->|RDP1 stdin/stdout| POD
+    subgraph POD[Parser container]
+      MIME[MIME detection] --> TXT[TXT / PDF / DOCX / XLSX / PPTX]
+      TXT --> BOUND[Bounded extraction response]
     end
-
-    PROTO -. Shared framing and response schema .-> ENTRY
-    SANDBOX[Required OS sandbox - not implemented] -. Future containment .-> CHILD
 ```
 
-The parser runs in a separate JVM and communicates over a bounded binary
-protocol. PDFBox and Apache POI are isolated in the parser runtime module.
-Extraction is advisory, not malware scanning. The experimental parser is not
-registered as an active server processing pipeline. OS-enforced resource limits,
-network and filesystem isolation, and descendant cleanup must be qualified
-before processing untrusted documents in production.
+Docker and rootless Podman qualification passed on CI hosts, including
+effective kernel policy checks. Live ClamAV qualification also passed.
+Extraction is advisory, not a malware verdict. Production activation requires
+target-host security qualification and explicit deployment integration.
 
 Build and test the experimental parser independently:
 
@@ -249,9 +233,8 @@ mvn -pl riddler-parser-runtime -am clean verify
 python3 scripts/smoke-test-parser.py
 ```
 
-See the [architecture guide](docs/architecture.md) and
-[content processing design and qualification gates](docs/phase-8-plan.md),
-and [experimental Linux isolation requirements](docs/parser-isolation.md).
+See [architecture](docs/architecture.md), [parser isolation](docs/parser-isolation.md)
+and [content processing design](docs/phase-8-plan.md).
 
 ## Configuration
 
