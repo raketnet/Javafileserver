@@ -202,3 +202,13 @@ limit of four to unrestricted concurrency, including admission queue time
 in end-to-end operation latency. This avoids mistaking a relocated queue
 for an improvement. Add 2/6/8 worker levels. The experiment is not a
 production admission policy; no rejection, timeout or fairness SLA implied.
+
+Admission comparison run #4 at 00b1a97 passed the unrestricted Maven test
+(120 summaries), but the workflow wrote rows to summary.csv instead of the
+cap-specific file and failed the header-inclusive row count. The cap=4 run
+was not reached. Correct both append and validation paths; preserve the
+121-line requirement for each strategy. Unrestricted median trial results:
+4 workers 1837.833 mutations/s, end-to-end P99 4.275354 ms; 40 workers
+1862.705 mutations/s, end-to-end P99 398.493868 ms. No comparison claim
+until both strategies pass. Full/parser #278 and CAS #21, CAS-S3 #17,
+filesystem #22 passed.
