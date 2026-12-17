@@ -465,3 +465,48 @@ the runner. The next test kills the restored JVM with SIGKILL after completed
 operations and verifies acknowledged state, deletion visibility, catalog/blob
 integrity and readiness time on restart. This is not an in-flight publication
 fault injection or power-loss simulation. CI for the new test is pending.
+
+
+### 9.7 Resilience evidence and review
+
+Run 50126989901 verified SIGKILL after acknowledged mutations (local CAS).
+Full Maven runs 50132747464 and 50154961102 passed the deterministic child
+JVM halt suite for both local CAS and SeaweedFS 4.57 CAS-S3: after reserve,
+before/after publishNew, before/after attachVerified, and after physical
+deletion before completeCleanup. Tests exercise real PostgreSQL and blob
+adapters through the coordinator; repository proxies inject faults only
+in tests. They check durable journal state, logical references, survivor
+bytes and physical blob counts; remote cases also match object keys to
+catalog references. This is process failure, not disk power loss or a
+network partition. Existing remote reconciliation tests cover delayed
+publication after cleanup acknowledgement.
+
+Run 50160867130 passed both offline restore profiles (remote job rerun
+after Maven Central HTTP 429 prevented its first build). Full Maven and
+parser run 50160867236 passed at c450b86.
+
+| Profile | Backup s | Restore s | Crash-to-ready s |
+| --- | ---: | ---: | ---: |
+| CAS | 0.116 | 0.230 | 1.089 |
+| CAS-S3 | 0.664 | 1.789 | 1.578 |
+
+Three references to two unique payloads restored; two surviving references
+verified after deletion, graceful restart and SIGKILL. Remote restore uses
+a separate bucket, database and root; production startup checks namespace
+binding. The fixture is approximately 2 MiB of unique live payload data.
+These timings are single small CI drills, not RTO/RPO commitments.
+
+Review of the new tests and restore harness: no production changes or
+dependencies; preserve exclusive single-host ownership, journal-based
+compensation and immutable generation identity. The offline copy assumes
+all writers are stopped; it is not an atomic cross-resource snapshot.
+The remote drill verifies referenced bytes but does not assert the absence
+of every unreferenced object in the backup; remote crash tests assert exact
+object sets after recovery. Backup archive authentication, independent
+failure domains, online backups, external writers, network partitions,
+power loss, large datasets and target-host disaster recovery remain
+unqualified. Do not copy a live root or run the CI script against production.
+No HA or production activation claim.
+
+Close the exploratory 9.7 CI scope; carry these operational limitations into
+9.8 deployment validation and 9.9 activation gates.
