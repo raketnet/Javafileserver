@@ -45,7 +45,10 @@ public final class ServerLifecycle implements AutoCloseable {
         Javalin app = null;
         try {
             var service = new FileService(storage, config.maxUploadBytes());
+            var telemetry = storage instanceof dk.dc.riddler.core.HttpTelemetrySource source
+                    ? source.httpTelemetry() : dk.dc.riddler.core.HttpTelemetry.NONE;
             app = Javalin.create(c -> {
+                HttpObservations.register(c, telemetry);
                 c.http.maxRequestSize = config.maxUploadBytes() + 1048576;
                 if(settings.development()) {
                     new FileController(service).register(c);
