@@ -510,3 +510,27 @@ No HA or production activation claim.
 
 Close the exploratory 9.7 CI scope; carry these operational limitations into
 9.8 deployment validation and 9.9 activation gates.
+
+
+## 9.8 Deployment and observability
+
+Initial deployment inventory: the server Dockerfile uses a Maven build stage
+and Temurin 21 JRE runtime, with exec-form Java entrypoint but no explicit
+non-root user or writable data mount. The Compose full profile deliberately
+publishes no HTTP because the server binds container loopback. Preserve that
+security boundary; do not broaden binding or publish unsecured HTTP to make
+a smoke test pass.
+
+First gate: qualify the packaged Linux image using a disposable filesystem
+development profile, container-local HTTP checks, explicit writable storage,
+non-root UID, read-only root filesystem, bounded temporary filesystem,
+dropped capabilities and no-new-privileges. Verify upload/download,
+restart persistence, SIGTERM exit, and absence of external port publication.
+Keep the first gate separate from CAS/JWT, reverse proxy and parser
+activation. Record image/runtime configuration and limitations.
+
+Subsequent gates: qualify CAS deployment and ownership, audit health and
+metrics semantics (secure diagnostics remain private), inspect logging
+and shaded packaging warnings, verify bounded shutdown and document
+operational commands and target-host acceptance criteria. No production
+activation or target RHEL certification from Ubuntu CI alone.
