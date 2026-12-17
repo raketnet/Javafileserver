@@ -2,7 +2,6 @@ package dk.dc.riddler.server.http;
 
 import dk.dc.riddler.core.HttpTelemetry;
 import io.javalin.config.JavalinConfig;
-import io.javalin.http.Context;
 
 /** Request observations are independent of storage and contain no request identifiers. */
 public final class HttpObservations {
@@ -21,7 +20,7 @@ public final class HttpObservations {
             if (start == null) return;
             ctx.attribute(START, null);
             try {
-                telemetry.completed(operation(ctx.method().name(), ctx.matchedPath()),
+                telemetry.completed(operation(ctx.method().name(), ctx.endpoint() == null ? null : ctx.endpoint().path()),
                         HttpTelemetry.Status.fromCode(ctx.statusCode()), System.nanoTime() - start);
             } catch (RuntimeException ignored) {}
         });
