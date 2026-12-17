@@ -322,3 +322,21 @@ including open/close), retaining all four buffer sizes and three trials.
 This still mirrors rather than invokes the production verifier, and does
 not isolate physical disk reads or represent S3. Keep 8 KiB unchanged
 until additional evidence warrants tuning.
+
+Expanded memory/filesystem baseline #2 (50112749888) passed at 310cd26.
+Median of three trial P50/P99 in ms, memory and filesystem respectively:
+8 KiB .855/.960 and 2.078/2.248; 32 KiB .952/1.005 and 1.843/1.904;
+64 KiB .954/1.086 and 1.746/1.798; 256 KiB 1.030/1.195 and 1.701/1.820.
+Filesystem allocation per comparison: 17216/66368/131904/525120 bytes.
+64 KiB reduces warm filesystem P50 about 16%, but increases memory cost;
+retain 8 KiB until actual storage workload evidence supports tuning.
+
+Next run the same comparison kernel against real S3BlobStore streams from
+separate immutable 10 MiB objects in a disposable SeaweedFS 4.57 container.
+Three shuffled trials, four buffer sizes, 30 measured comparisons each,
+360 total comparisons (720 GET streams); five warm-ups per size/trial.
+Measure open/read/close latency and caller-thread allocation, not total SDK
+or container memory. Validate equal bytes and descriptor length on every
+comparison. With 30 samples nearest-rank P99 equals max, not a robust tail
+estimate. This is same-host warm-content I/O, not production network or
+end-to-end upload latency. No runtime buffer changes.

@@ -52,6 +52,63 @@ class S3BlobStoreTest extends BlobStoreContract {
         } catch(Exception e) { client.close(); throw e; }
     }
 
+    @Test
+    @org.junit.jupiter.api.condition.EnabledIfSystemProperty(named="riddler.s3.buffers",matches="true")
+    void compareRemoteStreams() throws Exception {
+        byte[] payload=new byte[10*1024*1024];
+        new java.util.Random(42).nextBytes(payload);
+        var bean=(com.sun.management.ThreadMXBean)java.lang.management.ManagementFactory.getThreadMXBean();
+        assertTrue(bean.isThreadAllocatedMemorySupported());
+        bean.setThreadAllocatedMemoryEnabled(true);
+        long thread=Thread.currentThread().threadId();
+        var sizes=new java.util.ArrayList<>(java.util.List.of(8192,32768,65536,262144));
+        try(var store=openStore(payload.length)) {
+            var a=BlobId.random();var b=BlobId.random();
+            var first=store.put(a,new ByteArrayInputStream(payload));
+            var second=store.put(b,new ByteArrayInputStream(payload));
+            assertEquals(first.checksum(),second.checksum());
+            assertEquals(payload.length,first.size());
+            assertEquals(payload.length,second.size());
+            for(int trial=1;trial<=3;trial++) {
+                java.util.Collections.shuffle(sizes,new java.util.Random(42L+trial));
+                for(int size:sizes) {
+                    for(int i=0;i<5;i++) compareStreams(store,a,b,size,payload.length);
+                    long[] samples=new long[30];
+                    long allocated=bean.getThreadAllocatedBytes(thread);
+                    for(int i=0;i<samples.length;i++) {
+                        long start=System.nanoTime();
+                        compareStreams(store,a,b,size,payload.length);
+                        samples[i]=System.nanoTime()-start;
+                    }
+                    long bytes=bean.getThreadAllocatedBytes(thread)-allocated;
+                    java.util.Arrays.sort(samples);
+                    System.out.printf(java.util.Locale.ROOT,
+                        "S3_BUFFER,%d,%d,%.6f,%.6f,%.6f,%d%n",
+                        trial,size,samples[14]/1e6,samples[28]/1e6,samples[29]/1e6,bytes/30);
+                }
+            }
+            assertTrue(store.delete(a));assertTrue(store.delete(b));
+        }
+    }
+
+    private static void compareStreams(BlobStore store,BlobId a,BlobId b,int bufferSize,long expected)
+            throws IOException {
+        try(var first=store.open(a);var second=store.open(b)) {
+            byte[] left=new byte[bufferSize],right=new byte[bufferSize];
+            long count=0;
+            while(true) {
+                int n=first.readNBytes(left,0,left.length);
+                int m=second.readNBytes(right,0,right.length);
+                if(n!=m || !java.util.Arrays.equals(left,0,n,right,0,m))
+                    throw new AssertionError("Remote content mismatch");
+                if(n==0)break;
+                if(n>expected-count)throw new AssertionError("Remote content exceeds descriptor");
+                count+=n;
+            }
+            assertEquals(expected,count);
+        }
+    }
+
     @Test void concurrentWritesPreserveWinnerAndRemoveStages() throws Exception {
         var id=BlobId.random();
         try(var store=openStore(3);var pool=Executors.newFixedThreadPool(2)) {
