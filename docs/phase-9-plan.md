@@ -391,3 +391,25 @@ throughput and service time including removal; service time excludes
 executor queue wait, while batch wall time includes it. Verify every output
 and no leftover named containers. This is a test harness, not production
 worker scheduling or overload qualification; memory sampling remains open.
+
+## Concurrent parser results and scheduler review
+
+Run 50117824406 passed 320 extractions and residual-container check.
+Mean of two trial summaries (not pooled percentiles):
+
+| Slots | Documents/s | P50 ms | P95 ms |
+| ---: | ---: | ---: | ---: |
+| 1 | .8795 | 1220.970 | 1493.626 |
+| 2 | 1.5795 | 1311.682 | 1630.136 |
+| 4 | 2.4115 | 1688.891 | 2072.403 |
+| 8 | 2.3425 | 3424.374 | 4405.720 |
+
+Service time excludes executor queue wait; batch rate includes it. Four
+slots are an exploratory tuning candidate only. Production scheduler uses
+fixed-delay polling, one durable claim per slot and no prefetch. Default
+one slot per plugin, aggregate maximum 32; poll 1s, lease 5min, retry 10s,
+drain 30s. Actual throughput includes polling, DB, content acquisition and
+result persistence, absent from this harness. Preserve defaults. Shutdown
+retains ownership when active workers cannot drain. Review timeout/lease
+relationship and durable backlog in real composition before activation.
+Full/parser #291 passed. Memory qualification remains open.
