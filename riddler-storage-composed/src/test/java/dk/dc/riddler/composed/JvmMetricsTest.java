@@ -9,8 +9,8 @@ import static org.junit.jupiter.api.Assertions.*;
 class JvmMetricsTest {
     @Test void exposesJvmMetricsAcrossRepeatedRegistryLifecycles() {
         for(int i=0;i<3;i++) {
-            try(var registry=new PrometheusMeterRegistry(PrometheusConfig.DEFAULT);
-                var gc=new JvmGcMetrics()) {
+            var registry=new PrometheusMeterRegistry(PrometheusConfig.DEFAULT);
+            try(var gc=new JvmGcMetrics()) {
                 CasRuntime.bindJvmMetrics(registry,gc);
                 assertFalse(registry.find("jvm.memory.used").gauges().isEmpty());
                 assertTrue(registry.get("jvm.threads.live").gauge().value()>0);
@@ -19,6 +19,8 @@ class JvmMetricsTest {
                 assertTrue(scrape.contains("jvm_memory_used_bytes"));
                 assertTrue(scrape.contains("jvm_threads_live_threads"));
                 assertTrue(scrape.contains("system_cpu_count"));
+            } finally {
+                registry.close();
             }
         }
     }
