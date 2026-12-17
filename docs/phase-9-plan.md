@@ -182,3 +182,23 @@ orders, wait for ten database sessions before each trial, and retain all
 population, not that every connection has executed a warm-up transaction.
 No pool tuning or lock changes yet. Full/parser #276, CAS #19, CAS-S3 #15,
 filesystem #20 passed.
+
+## Repeat contention qualification
+
+Run 50074898421 at 9619004 passed all 22,500 measured mutations. Median of
+three trial-level summaries (not pooled percentiles):
+
+| Workers | Mutations/s | Pool P99 ms | Lock P99 ms | Mutation P99 ms |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 1531.609 | .001833 | .157330 | .968259 |
+| 4 | 1809.104 | .002594 | 3.441401 | 4.410383 |
+| 10 | 1601.931 | .003235 | 11.744832 | 12.921238 |
+| 20 | 1730.891 | 101.152003 | 9.770667 | 107.297483 |
+| 40 | 1787.433 | 401.946992 | 8.119517 | 407.307994 |
+
+Four workers delivered comparable throughput to forty, with approximately
+92x lower median trial P99. Next compare a fair experiment-only admission
+limit of four to unrestricted concurrency, including admission queue time
+in end-to-end operation latency. This avoids mistaking a relocated queue
+for an improvement. Add 2/6/8 worker levels. The experiment is not a
+production admission policy; no rejection, timeout or fairness SLA implied.

@@ -27,10 +27,12 @@ jobs:
           java -version > contention-results/environment.txt 2>&1
           lscpu >> contention-results/environment.txt
           free -m >> contention-results/environment.txt
-          mvn -B -pl riddler-storage-postgres -am test -Dtest=CatalogContentionTest -Dsurefire.failIfNoSpecifiedTests=false -Driddler.catalog.contention=true | tee contention-results/run.log
-          echo 'trial,workers,stage,samples,p50_ms,p95_ms,p99_ms,max_ms,mutations_per_second' > contention-results/summary.csv
-          grep '^CONTENTION,' contention-results/run.log | cut -d, -f2- >> contention-results/summary.csv
-          test "$(wc -l < contention-results/summary.csv)" -eq 46
+          for cap in 40 4; do
+          mvn -B -pl riddler-storage-postgres -am test -Dtest=CatalogContentionTest -Dsurefire.failIfNoSpecifiedTests=false -Driddler.catalog.contention=true -Driddler.catalog.admission=$cap | tee contention-results/run-$cap.log
+          echo 'trial,workers,stage,samples,p50_ms,p95_ms,p99_ms,max_ms,mutations_per_second' > contention-results/summary-$cap.csv
+          grep '^CONTENTION,' contention-results/run-$cap.log | cut -d, -f2- >> contention-results/summary.csv
+          test "$(wc -l < contention-results/summary.csv)" -eq 121
+          done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
