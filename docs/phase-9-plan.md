@@ -310,3 +310,15 @@ kernel, not a production-path benchmark, JMH substitute or remote I/O
 measurement; JIT/GC and shared source array cache effects may influence it.
 Use it only to screen candidates before measuring actual storage streams.
 No runtime buffer changes.
+
+Buffer baseline #1 (50112383331) passed at 671b56d. Median of three trial
+summaries, 10 MiB equal payloads (P50/P99 ms, allocated bytes per operation):
+8 KiB .529/.595/16416; 32 KiB .804/.862/65568; 64 KiB .817/.880/131104;
+256 KiB .901/1.030/524320. No larger buffer improved this memory kernel.
+The original experiment used the same source array for both streams despite
+its comment; destination comparison buffers were separate. Follow-up fixes
+source independence and adds two actual filesystem streams (warm page cache,
+including open/close), retaining all four buffer sizes and three trials.
+This still mirrors rather than invokes the production verifier, and does
+not isolate physical disk reads or represent S3. Keep 8 KiB unchanged
+until additional evidence warrants tuning.

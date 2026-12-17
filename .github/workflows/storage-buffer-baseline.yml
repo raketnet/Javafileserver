@@ -24,9 +24,9 @@ jobs:
           mkdir -p buffer-results
           { java -version; lscpu; free -m; } > buffer-results/environment.txt 2>&1
           mvn -B -pl riddler-service -am test -Dtest=ContentVerifierBufferTest -Dsurefire.failIfNoSpecifiedTests=false -Driddler.compare.buffers=true -DargLine=-Xmx512m | tee buffer-results/run.log
-          echo 'trial,buffer_bytes,p50_ms,p95_ms,p99_ms,allocated_bytes_per_comparison' > buffer-results/summary.csv
+          echo 'profile,trial,buffer_bytes,p50_ms,p95_ms,p99_ms,allocated_bytes_per_comparison' > buffer-results/summary.csv
           grep '^COMPARE_BUFFER,' buffer-results/run.log | cut -d, -f2- >> buffer-results/summary.csv
-          test "$(wc -l < buffer-results/summary.csv)" -eq 13
+          test "$(wc -l < buffer-results/summary.csv)" -eq 25
       - uses: actions/upload-artifact@v4
         if: always()
         with:
