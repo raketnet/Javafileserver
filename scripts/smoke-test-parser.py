@@ -8,6 +8,7 @@ import argparse
 import shutil
 import importlib.util
 import uuid
+import re
 
 root = pathlib.Path(__file__).resolve().parents[1]
 jar = root / "riddler-parser-runtime/target/riddler-parser-runtime-3.0.0-SNAPSHOT-standalone.jar"
@@ -21,7 +22,9 @@ if args.container:
     runtime = shutil.which(args.container)
     assert runtime, 'Container runtime unavailable'
     image = subprocess.check_output([runtime, 'image', 'inspect', '--format', '{{.Id}}', 'riddler-parser:qualification'], text=True, timeout=15).strip()
-    assert image.startswith('sha256:') and len(image) == 71, 'Expected immutable local image ID'
+    if re.fullmatch(r'[a-f0-9]{64}', image):
+        image = 'sha256:' + image
+    assert re.fullmatch(r'sha256:[a-f0-9]{64}', image), 'Expected immutable local image ID'
 if args.systemd:
     spec = importlib.util.spec_from_file_location("qualification", root / "scripts/qualify-parser-linux.py")
     qualification = importlib.util.module_from_spec(spec)

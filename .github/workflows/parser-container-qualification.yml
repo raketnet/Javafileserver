@@ -49,7 +49,10 @@ jobs:
       - name: Qualify formats and Java launcher
         run: |
           python3 scripts/smoke-test-parser.py --container podman
-          export RIDDLER_PODMAN_IMAGE="$(podman image inspect --format '{{.Id}}' riddler-parser:qualification)"
+          image="$(podman image inspect --format '{{.Id}}' riddler-parser:qualification)"
+          image="${image#sha256:}"
+          [[ "$image" =~ ^[a-f0-9]{64}$ ]]
+          export RIDDLER_PODMAN_IMAGE="sha256:$image"
           mvn -B -pl riddler-processing-process -am clean verify
       - name: Verify no residual parser containers
         if: always()

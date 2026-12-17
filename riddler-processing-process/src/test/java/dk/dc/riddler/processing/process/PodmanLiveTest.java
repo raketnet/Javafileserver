@@ -17,6 +17,32 @@ class PodmanLiveTest {
                 System.getenv("RIDDLER_PODMAN_IMAGE"),IsolationPolicy.parserDefaults());
     }
 
+    @Test void residualContainerBlocksNewAdapter()throws Exception{
+        var first=isolation();
+        var sandbox=first.start(first.workload(),Path.of("/tmp"),IsolationPolicy.parserDefaults());
+        try{
+            var process=sandbox.process();
+            process.getOutputStream().write(new byte[]{0x52,0x44,0x50,0x31});
+            process.getOutputStream().flush();
+            // Wait for runtime registration, not just creation of the client process.
+            long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(10);
+            boolean visible=false;
+            while(System.nanoTime()<deadline){
+                var list=new ProcessBuilder("/usr/bin/podman","ps","-a","--filter",
+                        "name=riddler-parser-","--format","{{.ID}}").start();
+                assertTrue(list.waitFor(5,TimeUnit.SECONDS));
+                assertEquals(0,list.exitValue());
+                if(!new String(list.getInputStream().readAllBytes(),StandardCharsets.UTF_8).isBlank()){
+                    visible=true;break;
+                }
+                Thread.sleep(50);
+            }
+            assertTrue(visible,"Original container never registered");
+            var second=isolation();
+            assertThrows(IOException.class,()->second.start(second.workload(),Path.of("/tmp"),IsolationPolicy.parserDefaults()));
+        }finally{sandbox.terminate(Duration.ofSeconds(10));}
+    }
+
     @Test void malformedRequestFailsAndSupervisorRemainsUsable()throws Exception{
         var isolation=isolation();
         var supervisor=ProcessSupervisor.isolated(isolation.workload(),Path.of("/tmp"),

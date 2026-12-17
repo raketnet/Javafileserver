@@ -49,6 +49,9 @@ public final class PodmanProcessIsolation implements ProcessIsolation {
         String mode=query(List.of(executable.toString(),"info","--format",
                 "{{.Host.Security.Rootless}} {{.Host.CgroupsVersion}}"),Duration.ofSeconds(5));
         if(!mode.strip().equals("true v2"))throw new IOException("Rootless cgroup v2 Podman required");
+        String residual=query(List.of(executable.toString(),"ps","--all","--filter",
+                "name=^riddler-parser-","--format","{{.ID}}"),Duration.ofSeconds(5));
+        if(!residual.isBlank())throw new IOException("Residual parser containers require administrator recovery");
         String name="riddler-parser-"+UUID.randomUUID().toString().replace("-","");
         Process transport=builder(runCommand(name)).start();
         return new Sandbox(name,transport);

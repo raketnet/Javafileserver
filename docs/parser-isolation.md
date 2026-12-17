@@ -157,3 +157,13 @@ cannot clear the fence. The experimental Podman provider shares one slot across
 all worker instances. Restart requires administrator inspection of residual
 containers; the fence is not persistent across JVM restarts. Unit tests cover
 cross-adapter launch failure and permanent admission fencing. CI pending.
+
+Before each launch, the adapter now rejects any registered residual parser
+container in the dedicated local runtime. A live test covers rejection from
+a fresh adapter while a previous container exists. This is a conservative
+restart guard, not automatic deletion or a durable lock; deployment must
+retain exclusive ownership of the runtime account. Concurrent independent
+JVMs and unregistered startup remnants are not covered. CI #231 full and
+parser builds passed. Container qualification #4 failed on Podman's bare
+hex image ID and a separate Maven Central HTTP 429. Normalize strictly
+validated image IDs in smoke tests and CI; rerun qualification required.
