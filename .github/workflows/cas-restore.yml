@@ -18,7 +18,11 @@ permissions:
 jobs:
   restore:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [cas, cas-s3]
     services:
       postgres:
         image: postgres:17
@@ -75,12 +79,30 @@ jobs:
           echo "PG_CONTAINER=$PG_CONTAINER" >> "$GITHUB_ENV"
           docker exec "$PG_CONTAINER" pg_dump --version | grep -F 'PostgreSQL) 17.'
       - run: mvn -B -pl riddler-server -am clean package -DskipTests
+      - name: Start disposable S3 service
+        if: matrix.profile == 'cas-s3'
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run -d --name riddler-restore-s3 -p 127.0.0.1:8333:8333 chrislusf/seaweedfs:4.57 server -dir=/data -s3 -ip=localhost -ip.bind=0.0.0.0
+          for i in $(seq 1 90); do
+            if curl -sS -o /dev/null http://127.0.0.1:8333/; then exit 0; fi
+            sleep 1
+          done
+          exit 1
       - name: Offline backup and restore
         env:
           DB_URL: jdbc:postgresql://127.0.0.1:5432/riddler
+          RESTORE_PROFILE: ${{ matrix.profile }}
         run: python3 benchmarks/rest/verify-cas-restore.py
+      - name: Collect S3 logs
+        if: always() && matrix.profile == 'cas-s3'
+        run: |
+          mkdir -p restore-results
+          docker logs riddler-restore-s3 >restore-results/seaweedfs.log 2>&1 || true
+          docker rm -f riddler-restore-s3 || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: cas-restore-results
+          name: cas-restore-results-${{ matrix.profile }}
           path: restore-results/
