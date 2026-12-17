@@ -23,3 +23,14 @@ Upload multipart field `file` returns 201, Location and JSON FileRecord
 an attachment with nosniff. Successful deletion returns 204.
 See [security deployment](security-deployment.md), [token profile](jwt-access-token-profile.md)
 and [README](../README.md) for configuration and error handling.
+
+### Cursor pagination (CAS and CAS-S3)
+
+`GET /api/v1/files/page?limit=50` returns an object with `files` and
+`nextCursor`. Pass the returned opaque token as `cursor` on the next request.
+Limit is 1–100; offset is rejected on this endpoint. A null or absent next
+cursor ends iteration; a full last page can require one final empty request.
+Order is creation time descending then PostgreSQL UUID ascending. The cursor
+is a position, not a credential, and authorization is checked on every request.
+Concurrent inserts/deletes are not a snapshot. Unsupported storage returns 501.
+The existing `/api/v1/files` array and OFFSET behavior are unchanged.

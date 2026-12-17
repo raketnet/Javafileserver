@@ -35,6 +35,18 @@ public final class SecuredFileController {
             int offset = ctx.queryParamAsClass("offset", Integer.class).getOrDefault(0);
             ctx.json(service.list(identity,limit, offset));
         });
+        config.routes.get("/api/v1/files/page", ctx -> {
+            var identity=security.require(ctx,Permission.READ);
+            if(!service.supportsFilePages()) {
+                ctx.status(501).json(Map.of("error","Cursor pagination unavailable"));
+                return;
+            }
+            if(ctx.queryParam("offset")!=null) throw new IllegalArgumentException("Offset not supported");
+            int limit=ctx.queryParamAsClass("limit",Integer.class).getOrDefault(50);
+            String token=ctx.queryParam("cursor");
+            var cursor=token==null?null:FileCursorCodec.decode(token);
+            ctx.json(FilePageResponse.of(service.listAfter(identity,cursor,limit),limit));
+        });
         config.routes.get("/api/v1/files/{id}/metadata", ctx -> {
             var identity=security.require(ctx,Permission.READ);
             var info = service.find(identity,UUID.fromString(ctx.pathParam("id")));
