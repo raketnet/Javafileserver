@@ -141,3 +141,14 @@ metadata against OFFSET, deletes the cursor row, continues through remaining
 pages, rejects malformed tokens/limits/offset, and cleans up all fixtures.
 The JWT probe follows a quiet period to avoid contaminating admission tests.
 This is correctness qualification, not an HTTP latency benchmark.
+
+## REST pagination baseline
+
+All four cursor probes passed at 4d370b1 (CAS #12, CAS-S3 #8); full/parser
+#269 and filesystem #13 passed. New opt-in workflow seeds 1000 real files
+through the isolated local CAS development API, then compares OFFSET and
+known cursor at offsets 100 and 900. Each scenario alternates request order,
+checks exact page contents, and records 100 samples per variant. Fixture
+cursor construction and provisioning are outside timed requests. Disposable
+storage and database are discarded with the job. This is a small end-to-end
+baseline, not a million-row HTTP qualification or JWT capacity test.
