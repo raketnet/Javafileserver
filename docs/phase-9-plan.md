@@ -359,3 +359,17 @@ production code changes committed. Retain raw latency samples, JVM process
 deltas and stage metrics; heap cap 512 MiB. This isolates a candidate change
 through actual publication but remains same-host and short-run; no automatic
 adoption. Full CI still required before merge.
+
+## 9.6 Parser process baseline
+
+Extend the existing packaged parser smoke harness with opt-in repeated
+synthetic extraction timing: text, PDF, DOCX, XLSX and PPTX, three shuffled
+format orders and ten fresh process invocations per format/trial/profile.
+150 measured exchanges each for standalone JVM and restricted Docker,
+300 total. Validate MIME and extracted text on every exchange; retain
+existing malformed-file smoke checks. Raw elapsed times include subprocess
+launch, protocol exchange, extraction, exit and container removal, not
+isolated JVM startup. Images are prebuilt. Standalone and container CPU/GC
+settings differ, so this is a profile comparison rather than pure container
+overhead. Ten samples per trial make P95 the maximum. No untrusted inputs
+in the standalone benchmark; production activation remains prohibited.

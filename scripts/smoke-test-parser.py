@@ -9,6 +9,10 @@ import shutil
 import importlib.util
 import uuid
 import re
+import time
+import csv
+import random
+import math
 
 root = pathlib.Path(__file__).resolve().parents[1]
 jar = root / "riddler-parser-runtime/target/riddler-parser-runtime-3.0.0-SNAPSHOT-standalone.jar"
@@ -17,7 +21,10 @@ parser = argparse.ArgumentParser()
 mode = parser.add_mutually_exclusive_group()
 mode.add_argument("--container", choices=["podman", "docker"], help="Local container qualification")
 mode.add_argument("--systemd", action="store_true", help="Administrator-only disposable Linux qualification")
+parser.add_argument('--benchmark', type=pathlib.Path, help='Write repeated synthetic extraction timings to CSV')
 args = parser.parse_args()
+if args.benchmark and args.systemd:
+    parser.error('Benchmark supports standalone and local container modes only')
 if args.container:
     runtime = shutil.which(args.container)
     assert runtime, 'Container runtime unavailable'
@@ -130,4 +137,35 @@ with tempfile.TemporaryDirectory(prefix="riddler-parser-", dir="/var/lib" if arg
     rejected = exchange(b"%PDF-1.7\n")
     assert rejected.returncode != 0 and not rejected.stdout
     assert extract(b"Hello world\n")["text"] == "Hello world\n"
+    if args.benchmark:
+        cases = [
+            ("text", b"Hello world\n", "text/plain", "Hello world"),
+            ("pdf", sample_pdf(), "application/pdf", "Riddler PDF smoke test"),
+        ]
+        for filename, mime, expected in office_formats:
+            cases.append((filename, (fixtures / filename).read_bytes(),
+                          "application/vnd.openxmlformats-officedocument." + mime, expected))
+        rows = []
+        for trial in range(1, 4):
+            ordered = list(cases)
+            random.Random(42 + trial).shuffle(ordered)
+            for name, data, mime, expected in ordered:
+                samples = []
+                for i in range(10):
+                    start = time.perf_counter_ns()
+                    response = extract(data)
+                    elapsed = time.perf_counter_ns() - start
+                    assert response["detectedMimeType"] == mime
+                    assert expected in response["text"] and not response["truncated"]
+                    samples.append(elapsed)
+                    rows.append((args.container or "standalone", trial, name, len(data), i, elapsed))
+                samples.sort()
+                print(f"PARSER_BENCH,{args.container or 'standalone'},{trial},{name},"
+                      f"{samples[4]/1e6:.3f},{samples[math.ceil(.95*len(samples))-1]/1e6:.3f}", flush=True)
+        args.benchmark.parent.mkdir(parents=True, exist_ok=True)
+        with args.benchmark.open("w", newline="") as output:
+            writer = csv.writer(output)
+            writer.writerow(["profile", "trial", "format", "input_bytes", "sample", "elapsed_ns"])
+            writer.writerows(rows)
+        assert len(rows) == 150
 print("Standalone parser smoke test passed")

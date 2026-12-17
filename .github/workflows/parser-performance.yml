@@ -1,0 +1,37 @@
+name: Phase 9 parser performance
+on:
+  push:
+    branches: [phase-9-performance-readiness]
+    paths:
+      - '.github/workflows/parser-performance.yml'
+      - 'scripts/smoke-test-parser.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  parser-performance:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - run: |
+          set -euo pipefail
+          mkdir -p parser-results
+          { git rev-parse HEAD; java -version; lscpu; free -m; docker version; } > parser-results/environment.txt 2>&1
+          mvn -B -pl riddler-parser-runtime -am clean verify
+          docker build -t riddler-parser:qualification riddler-parser-runtime
+          bash scripts/qualify-parser-container.sh docker
+          python3 scripts/smoke-test-parser.py --benchmark parser-results/standalone.csv | tee parser-results/standalone.log
+          python3 scripts/smoke-test-parser.py --container docker --benchmark parser-results/docker.csv | tee parser-results/docker.log
+          test "$(wc -l < parser-results/standalone.csv)" -eq 151
+          test "$(wc -l < parser-results/docker.csv)" -eq 151
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: parser-performance
+          path: parser-results/
