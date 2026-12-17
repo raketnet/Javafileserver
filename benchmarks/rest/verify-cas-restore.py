@@ -149,10 +149,26 @@ def main():
             ready(process)
             verify(api, fixtures)
             verify_blobs("riddler_restore", restored, fixtures)
+            # Crash after acknowledged mutations, without JVM shutdown hooks.
+            process.kill()
+            assert process.wait(timeout=10) == -signal.SIGKILL
+            process = None
+            before = time.monotonic()
+            process = start(restored_env, RESULTS / "crash-recovery.log")
+            ready(process)
+            recovery_seconds = time.monotonic() - before
+            verify(api, fixtures)
+            verify_blobs("riddler_restore", restored, fixtures)
+            try:
+                api.request("GET", "/" + first)
+                raise AssertionError("Deleted file resurrected after crash")
+            except urllib.error.HTTPError as error:
+                assert error.code == 404
             stop(process)
             process = None
             report = {"backup_seconds": backup_seconds, "restore_seconds": restore_seconds,
-                      "restored_references": 3, "verified_after_restart": 2}
+                      "restored_references": 3, "verified_after_restart": 2,
+                      "crash_recovery_seconds": recovery_seconds, "verified_after_crash": 2}
             (RESULTS / "summary.json").write_text(json.dumps(report, indent=2))
             print(json.dumps(report))
         finally:
