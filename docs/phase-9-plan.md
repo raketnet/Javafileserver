@@ -346,3 +346,16 @@ Storage baseline and S3 comparison kernel passed; see [current storage results](
 Local mixed storage baseline passed, see phase-9-storage-results.md.
 Retain current concurrency defaults. Next qualify a buffer candidate through
 actual upload publication, rather than tuning the mirrored kernel alone.
+
+## Whole-path buffer A/B experiment
+
+Use the existing real upload benchmark on both CAS profiles, 10 MiB,
+4 workers, 100% duplicate selection, 100 measured uploads per scenario.
+Two trials reverse profile and buffer order; compare 8 KiB and 64 KiB
+(8 scenarios, 800 uploads). CI changes only the two allocation sizes in
+the checked-out ContentVerifier source, verifies the exact source anchor,
+and clean-builds each variant. No experimental runtime configuration or
+production code changes committed. Retain raw latency samples, JVM process
+deltas and stage metrics; heap cap 512 MiB. This isolates a candidate change
+through actual publication but remains same-host and short-run; no automatic
+adoption. Full CI still required before merge.
