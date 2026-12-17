@@ -1,6 +1,11 @@
 name: ClamAV qualification
 
 on:
+  push:
+    branches: [phase-8-isolated-extraction]
+    paths:
+      - 'riddler-processing-clamav/**'
+      - '.github/workflows/clamav-qualification.yml'
   workflow_dispatch:
 
 permissions:
@@ -26,7 +31,8 @@ jobs:
       - name: Start isolated test listener
         run: |
           printf '%s\n' 'Foreground yes' 'TCPSocket 3310' 'TCPAddr 127.0.0.1' 'StreamMaxLength 25M' 'DatabaseDirectory /var/lib/clamav' > "$RUNNER_TEMP/riddler-clamd.conf"
-          sudo systemd-run --unit=riddler-clamd-qualification --property=User=clamav /usr/sbin/clamd --config-file="$RUNNER_TEMP/riddler-clamd.conf"
+          sudo install -o root -g clamav -m 0640 "$RUNNER_TEMP/riddler-clamd.conf" /etc/clamav/riddler-qualification.conf
+          sudo systemd-run --unit=riddler-clamd-qualification --property=User=clamav /usr/sbin/clamd --config-file=/etc/clamav/riddler-qualification.conf
           python3 - <<'PY'
           import socket, time
           deadline = time.monotonic() + 120

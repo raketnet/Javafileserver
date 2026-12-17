@@ -167,3 +167,13 @@ JVMs and unregistered startup remnants are not covered. CI #231 full and
 parser builds passed. Container qualification #4 failed on Podman's bare
 hex image ID and a separate Maven Central HTTP 429. Normalize strictly
 validated image IDs in smoke tests and CI; rerun qualification required.
+
+## Qualification checkpoint
+
+At commit 944e6af, full Maven and parser CI #232 and both container
+qualification jobs #5 passed. This establishes functional Docker and rootless
+Podman qualification on the CI host, including Java protocol exchange,
+malformed input recovery, timeout and registered residual-container rejection.
+Production activation remains blocked on effective kernel resource verification,
+startup/cleanup race review and target-host deployment validation. No claim
+of a complete security boundary. ClamAV qualification is tracked separately.
