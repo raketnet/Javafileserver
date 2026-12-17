@@ -13,7 +13,6 @@ import urllib.request
 
 from importlib import import_module
 
-api = import_module("verify-cas-dedup")
 JAR = Path("riddler-server/target/riddler-server-3.0.0-SNAPSHOT.jar").resolve()
 RESULTS = Path("restore-results")
 ENV = dict(os.environ, PGPASSWORD="local-dev-only", DB_USER="riddler",
@@ -62,7 +61,7 @@ def stop(process):
         raise
 
 
-def verify(fixtures):
+def verify(api, fixtures):
     listed = json.loads(api.request("GET", "?limit=20"))
     assert {item["id"] for item in listed} == set(fixtures)
     for file_id, payload in fixtures.items():
@@ -83,6 +82,8 @@ def main():
         restored = work / "restored"
         source.mkdir()
         original_env = db("riddler", source)
+        os.environ.update(original_env)
+        api = import_module("verify-cas-dedup")
         restored_env = db("riddler_restore", restored)
         subprocess.run(["java", "-cp", str(JAR),
                         "dk.dc.riddler.composed.CasStorageProvider", "initialize"],
@@ -96,7 +97,7 @@ def main():
             third = api.upload(payload + b"x")
             fixtures = {first: payload, second: payload, third: payload + b"x"}
             assert len(fixtures) == 3
-            verify(fixtures)
+            verify(api, fixtures)
             assert len(list(source.glob("*.blob"))) == 2
             stop(process)
             process = None
@@ -113,11 +114,11 @@ def main():
             restore_seconds = time.monotonic() - before
             process = start(restored_env, RESULTS / "restored.log")
             ready(process)
-            verify(fixtures)
+            verify(api, fixtures)
             assert len(list(restored.glob("*.blob"))) == 2
             api.request("DELETE", "/" + first, status=204)
             del fixtures[first]
-            verify(fixtures)
+            verify(api, fixtures)
             try:
                 api.request("GET", "/" + first)
                 raise AssertionError("Deleted file remained visible")
@@ -127,7 +128,7 @@ def main():
             process = None
             process = start(restored_env, RESULTS / "restarted.log")
             ready(process)
-            verify(fixtures)
+            verify(api, fixtures)
             stop(process)
             process = None
             report = {"backup_seconds": backup_seconds, "restore_seconds": restore_seconds,
