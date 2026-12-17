@@ -132,3 +132,12 @@ qualification; ordinary code pushes do not launch the long-running benchmark.
 Overload #7 passed at d7460a2: 999 accepted, 1002 limited, no unexpected or
 dropped iterations, five recovery reads. The arrival scheduler delivered 2001
 requests rather than the nominal 2000. All REST smoke profiles passed.
+
+## Cursor end-to-end gate
+
+Both CAS profiles now exercise real multipart uploads and cursor traversal in
+isolated development and JWT namespaces. The probe checks exact ordered
+metadata against OFFSET, deletes the cursor row, continues through remaining
+pages, rejects malformed tokens/limits/offset, and cleans up all fixtures.
+The JWT probe follows a quiet period to avoid contaminating admission tests.
+This is correctness qualification, not an HTTP latency benchmark.

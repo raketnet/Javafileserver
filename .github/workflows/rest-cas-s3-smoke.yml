@@ -105,6 +105,7 @@ jobs:
             sleep 1
           done
           curl -fsS http://127.0.0.1:17070/health/ready
+          BASE_URL=http://127.0.0.1:17070 python3 benchmarks/rest/verify-cursor.py
           for size in 4096 1048576; do
             for duplicates in 0 50 100; do
               BASE_URL=http://127.0.0.1:17070 FILE_BYTES="$size" VUS=4 ITERATIONS=4 DUPLICATE_PERCENT="$duplicates" \
@@ -169,6 +170,8 @@ jobs:
               curl -fsS -H "Authorization: Bearer $JWT_TOKEN" "$base/api/v1/files?limit=1" | python3 -c 'import json,sys; assert json.load(sys.stdin)==[]'
             done
           done
+          sleep 3
+          BASE_URL="$base" python3 benchmarks/rest/verify-cursor.py
           unset JWT_TOKEN
       - name: Collect backend logs and remove container
         if: always()
