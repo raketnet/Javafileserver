@@ -1,0 +1,32 @@
+name: Processing distribution qualification
+on:
+  push:
+    branches: [phase-8-isolated-extraction]
+    paths:
+      - '**/pom.xml'
+      - 'riddler-processing-*/**'
+      - 'riddler-server/**'
+      - 'scripts/verify-processing-distribution.py'
+      - '.github/workflows/processing-distribution-qualification.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  distribution:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Verify default distribution
+        run: |
+          mvn -B -pl riddler-server -am clean package -DskipTests
+          python3 scripts/verify-processing-distribution.py riddler-server/target/riddler-server-3.0.0-SNAPSHOT.jar
+      - name: Verify experimental distribution
+        run: |
+          mvn -B -Pexperimental-processing -pl riddler-server -am clean package -DskipTests
+          python3 scripts/verify-processing-distribution.py --experimental riddler-server/target/riddler-server-3.0.0-SNAPSHOT.jar

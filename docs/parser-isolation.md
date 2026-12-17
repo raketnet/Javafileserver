@@ -4,7 +4,7 @@
 
 Rootless Podman is the selected Linux deployment candidate for isolated document
 extraction. Docker is used as an additional qualification runtime. The parser
-is experimental and is not packaged into the production server. Do not enable
+is experimental and is not packaged into the default production server. Do not enable
 untrusted document extraction using the direct-process constructor: a separate
 JVM is not a security sandbox.
 
@@ -131,3 +131,24 @@ qualification script must never be exposed to the production service account.
 The private directory checks reject symbolic aliases and group/other access.
 They assume trusted, non-replaceable ancestor directories and a dedicated
 service account; they are not protection against a malicious account owner.
+
+## Explicit experimental server distribution
+
+Build the regular server without any processing providers:
+
+```sh
+mvn -B -pl riddler-server -am clean package -DskipTests
+python3 scripts/verify-processing-distribution.py riddler-server/target/riddler-server-3.0.0-SNAPSHOT.jar
+```
+
+Build a separate qualification distribution with the experimental providers:
+
+```sh
+mvn -B -Pexperimental-processing -pl riddler-server -am clean package -DskipTests
+python3 scripts/verify-processing-distribution.py --experimental riddler-server/target/riddler-server-3.0.0-SNAPSHOT.jar
+```
+
+The Maven profile only changes packaging, not runtime activation. Processing
+still requires explicit plugin configuration and a compatible storage provider.
+PDFBox, POI and parser runtime classes must remain outside the shaded server.
+This distribution is for controlled qualification, not production approval.
