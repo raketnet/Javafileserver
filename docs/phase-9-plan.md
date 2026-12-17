@@ -71,3 +71,9 @@ because fixture insertion and VACUUM warm caches. Literal SQL is not identical
 to JDBC prepared-plan behavior. This baseline does not measure transaction
 contention or pool acquisition; those require a separate concurrent harness.
 No index, query or production schema changes before measurements.
+
+Catalog baseline #1 passed at 6034cb6. The follow-up emits unaligned JSON
+plans and a validated 30-row CSV summary, with execution/planning time,
+returned rows and shared buffer hits/reads, also printed to CI logs.
+Raw plans remain the primary evidence; no optimization is justified until
+actual measured plans and timings have been inspected.
