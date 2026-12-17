@@ -4,7 +4,7 @@ import java.io.*;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.*;
-import java.util.concurrent.*;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Experimental rootless Podman adapter for a fixed, locally provisioned image.
@@ -15,12 +15,14 @@ public final class PodmanProcessIsolation implements ProcessIsolation {
     private final Path executable, directory;
     private final String image;
     private final IsolationPolicy policy;
+    private final PodmanCommandRunner runner;
 
     public PodmanProcessIsolation(Path executable,Path directory,String image,IsolationPolicy policy){
         this.executable=Objects.requireNonNull(executable);
         this.directory=Objects.requireNonNull(directory);
         this.image=Objects.requireNonNull(image);
         this.policy=Objects.requireNonNull(policy);
+        this.runner=new PodmanCommandRunner(directory);
         if(!executable.isAbsolute()||!directory.isAbsolute()||!image.matches("sha256:[a-f0-9]{64}"))
             throw new IllegalArgumentException("Invalid fixed Podman configuration");
         if(!policy.equals(IsolationPolicy.parserDefaults()))
@@ -46,49 +48,15 @@ public final class PodmanProcessIsolation implements ProcessIsolation {
             throw new IOException("Unapproved container workload");
         // Verify local runtime mode before accepting any document bytes.
         // This is a prerequisite check, not full effective-policy attestation.
-        String mode=query(List.of(executable.toString(),"info","--format",
+        String mode=runner.query(List.of(executable.toString(),"info","--format",
                 "{{.Host.Security.Rootless}} {{.Host.CgroupsVersion}}"),Duration.ofSeconds(5));
         if(!mode.strip().equals("true v2"))throw new IOException("Rootless cgroup v2 Podman required");
-        String residual=query(List.of(executable.toString(),"ps","--all","--filter",
+        String residual=runner.query(List.of(executable.toString(),"ps","--all","--filter",
                 "name=^riddler-parser-","--format","{{.ID}}"),Duration.ofSeconds(5));
         if(!residual.isBlank())throw new IOException("Residual parser containers require administrator recovery");
         String name="riddler-parser-"+UUID.randomUUID().toString().replace("-","");
-        Process transport=builder(runCommand(name)).start();
+        Process transport=runner.start(runCommand(name));
         return new Sandbox(name,transport);
-    }
-
-    private ProcessBuilder builder(List<String> command){
-        var builder=new ProcessBuilder(command).directory(directory.toFile())
-                .redirectError(ProcessBuilder.Redirect.DISCARD);
-        // Rootless Podman needs the dedicated account's HOME and runtime directory.
-        var environment=builder.environment();
-        environment.keySet().retainAll(Set.of("HOME","XDG_RUNTIME_DIR","PATH"));
-        return builder;
-    }
-
-    private String query(List<String> command,Duration budget)throws IOException{
-        var process=builder(command).start();
-        long deadline=System.nanoTime()+budget.toNanos();
-        FutureTask<byte[]> output=new FutureTask<>(()->process.getInputStream().readNBytes(4097));
-        Thread reader=Thread.startVirtualThread(output);
-        try{
-            process.getOutputStream().close();
-            byte[] data=output.get(remaining(deadline).toNanos(),TimeUnit.NANOSECONDS);
-            if(!process.waitFor(remaining(deadline).toNanos(),TimeUnit.NANOSECONDS))
-                throw new IOException("Podman control deadline exceeded");
-            if(process.exitValue()!=0)throw new IOException("Podman control command failed");
-            if(data.length>4096)throw new IOException("Podman control response too large");
-            return new String(data,java.nio.charset.StandardCharsets.UTF_8);
-        }catch(InterruptedException e){
-            Thread.currentThread().interrupt();
-            throw new InterruptedIOException("Podman control interrupted");
-        }catch(ExecutionException|TimeoutException e){
-            throw new IOException("Podman control response failed");
-        }finally{
-            if(process.isAlive())process.destroyForcibly();
-            output.cancel(true);
-            reader.interrupt();
-        }
     }
 
     private final class Sandbox implements ProcessSandbox {
@@ -111,9 +79,9 @@ public final class PodmanProcessIsolation implements ProcessIsolation {
                 Thread.currentThread().interrupt();
                 throw new InterruptedIOException("Container cleanup interrupted");
             }
-            query(List.of(executable.toString(),"rm","--force","--ignore",name),remaining(deadline));
+            runner.query(List.of(executable.toString(),"rm","--force","--ignore",name),remaining(deadline));
             // Verify absence in the same local runtime namespace.
-            String ids=query(List.of(executable.toString(),"ps","--all","--filter","name=^"+name+"$",
+            String ids=runner.query(List.of(executable.toString(),"ps","--all","--filter","name=^"+name+"$",
                     "--format","{{.ID}}"),remaining(deadline));
             if(!ids.isBlank())throw new IOException("Container removal not verified");
             removed=true;

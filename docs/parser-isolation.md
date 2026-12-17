@@ -191,3 +191,11 @@ The probe overrides the image entrypoint only for qualification. Results
 pending; production activation remains blocked.
 
 At 1e26579, both effective container policy probes (#6) and full/parser builds (#234) passed. This qualifies the tested CI configuration, not every deployment. ClamAV live qualification #1 installed and updated the scanner but timed out during readiness. The next run captures service diagnostics and handles fragmented PONG responses. Root cause remains unconfirmed.
+
+Architecture review: separated bounded CLI transport into package-private
+PodmanCommandRunner, leaving workload policy and lifecycle in
+PodmanProcessIsolation. Restored eager null validation for the fenced Tika
+exchange. Added direct control transport regression tests for output bounds,
+nonzero exits and deadlines. No changes to public configuration or activation.
+Remaining review items: registration/cleanup races, exclusive runtime ownership,
+control subprocess descendant cleanup and target-host qualification.

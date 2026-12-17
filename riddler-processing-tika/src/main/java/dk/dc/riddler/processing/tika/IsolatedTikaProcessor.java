@@ -29,10 +29,16 @@ public final class IsolatedTikaProcessor implements ContentProcessor {
     }
 
     public IsolatedTikaProcessor(ProcessSupervisor supervisor,ParserCapacity capacity){
-        this(request->{
-            try{return Objects.requireNonNull(supervisor).execute(request);}
+        this(fencedExchange(supervisor,capacity),capacity);
+    }
+
+    private static Exchange fencedExchange(ProcessSupervisor supervisor,ParserCapacity capacity){
+        Objects.requireNonNull(supervisor);
+        Objects.requireNonNull(capacity);
+        return request->{
+            try{return supervisor.execute(request);}
             finally{if(supervisor.isUnavailable())capacity.disable();}
-        },capacity);
+        };
     }
 
     IsolatedTikaProcessor(Exchange exchange){
