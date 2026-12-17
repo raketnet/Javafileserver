@@ -1,0 +1,51 @@
+name: REST benchmark smoke
+on:
+  push:
+    branches: [phase-9-performance-readiness]
+    paths:
+      - 'benchmarks/rest/**'
+      - '.github/workflows/rest-benchmark-smoke.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  filesystem:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - uses: grafana/setup-k6-action@v1
+        with:
+          k6-version: '0.57.0'
+      - run: mvn -B -pl riddler-server -am clean package -DskipTests
+      - name: Run isolated lifecycle workload
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p rest-results
+          root=$(mktemp -d)
+          SECURITY_MODE=development STORAGE_TYPE=filesystem STORAGE_PATH="$root" PORT=17070 \
+            java -jar riddler-server/target/riddler-server-3.0.0-SNAPSHOT.jar >rest-results/server.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true; wait "$pid" || true; rm -rf "$root"' EXIT
+          for i in $(seq 1 60); do
+            kill -0 "$pid"
+            if curl -fsS http://127.0.0.1:17070/health/ready >/dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:17070/health/ready
+          for size in 4096 1048576; do
+            BASE_URL=http://127.0.0.1:17070 FILE_BYTES="$size" VUS=4 ITERATIONS=5 \
+              k6 run --summary-export="rest-results/size-$size.json" benchmarks/rest/lifecycle.js
+          done
+          curl -fsS 'http://127.0.0.1:17070/api/v1/files?limit=1' | python3 -c 'import json,sys; assert json.load(sys.stdin)==[]'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rest-smoke
+          path: rest-results/
