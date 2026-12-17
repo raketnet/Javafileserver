@@ -152,3 +152,11 @@ checks exact page contents, and records 100 samples per variant. Fixture
 cursor construction and provisioning are outside timed requests. Disposable
 storage and database are discarded with the job. This is a small end-to-end
 baseline, not a million-row HTTP qualification or JWT capacity test.
+
+REST pagination run #2 provisioned all 1000 files but failed the exact page
+check before measurement using an externally reconstructed token. The cause
+of the mismatch is not yet proven. The next harness uses only server-issued
+cursors, verifies the preceding record against OFFSET, and reports mismatched
+fixture IDs if the check fails. No correctness assertion is relaxed. Cursor
+traversal is setup overhead and excluded from the custom timing trends.
+Full/parser #271 and all three REST smoke profiles passed at dc1c347.

@@ -25,16 +25,25 @@ function get(path) {
 }
 
 export function setup() {
-    // Obtain the preceding file once, outside measured requests.
+    // Obtain a real server-issued cursor by traversing pages outside timing.
+    let cursor = null;
+    let remaining = offset;
+    let lastId;
+    while (remaining > 0) {
+        const limit = Math.min(100, remaining);
+        const page = get('/page?limit=' + limit + (cursor ? '&cursor=' + cursor : '')).json();
+        if (page.files.length !== limit || !page.nextCursor) fail('Incomplete cursor traversal');
+        lastId = page.files[page.files.length - 1].id;
+        cursor = page.nextCursor;
+        remaining -= limit;
+    }
     const previous = get('?limit=1&offset=' + (offset-1)).json();
-    if (previous.length !== 1) fail('Missing preceding record');
-    // Cursor is a fixture position supplied by provisioning, outside timing.
-    const cursor = __ENV.PAGE_CURSOR;
-    if (!cursor || cursor.length !== 39) fail('Missing fixture cursor');
+    if (previous.length !== 1 || previous[0].id !== lastId)
+        fail('Cursor traversal differs from OFFSET at preceding record');
     const expected = get('?limit=20&offset=' + offset).json();
     if (expected.length !== 20) fail('Incomplete fixture');
     const actual = get('/page?limit=20&cursor=' + cursor).json().files;
-    if (JSON.stringify(actual) !== JSON.stringify(expected)) fail('Page mismatch');
+    if (JSON.stringify(actual) !== JSON.stringify(expected)) fail('Page mismatch: expected IDs ' + expected.map(x=>x.id).join(',') + '; actual IDs ' + actual.map(x=>x.id).join(','));
     return { cursor, expected };
 }
 

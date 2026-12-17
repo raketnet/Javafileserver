@@ -72,8 +72,7 @@ jobs:
           curl -fsS http://127.0.0.1:17070/health/ready
           python3 benchmarks/rest/seed-pagination.py
           for offset in 100 900; do
-            cursor=$(curl -fsS "http://127.0.0.1:17070/api/v1/files?limit=1&offset=$((offset-1))" | python3 benchmarks/rest/fixture-cursor.py)
-            BASE_URL=http://127.0.0.1:17070 PAGE_OFFSET="$offset" PAGE_CURSOR="$cursor" k6 run --summary-export="rest-pagination-results/offset-$offset.json" benchmarks/rest/pagination.js
+            BASE_URL=http://127.0.0.1:17070 PAGE_OFFSET="$offset" k6 run --summary-export="rest-pagination-results/offset-$offset.json" benchmarks/rest/pagination.js
           done
       - uses: actions/upload-artifact@v4
         if: always()
