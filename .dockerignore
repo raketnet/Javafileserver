@@ -1,4 +1,11 @@
 **/target
 .git
 .env
+.env.*
+**/.env
+**/.env.*
 *.zip
+data
+data-*
+restore-results
+*-results
