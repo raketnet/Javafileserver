@@ -58,3 +58,16 @@ and mark it CLEANED. This is a separate correctness probe, not a timed
 benchmark. Retired duplicate candidates may exist temporarily until GC runs.
 REST filesystem #3 and CAS #2 passed at 1256354, including 400 filesystem
 lifecycles after the concurrent metadata deletion fix.
+
+## Secured CAS workload
+
+JwtBenchmarkMain is a test-source-only launcher using the existing package-local
+ServerLifecycle composition seam, an ephemeral RSA key and real JWT signature
+and authorization checks. It is not in the production executable JAR. The CI
+job creates a separate disposable database and storage root, uses short-lived
+signed tokens and checks missing token, foreign tenant and read-only write
+rejection before running the same six k6 scenarios. Tokens are stored in a
+private temporary directory outside uploaded artifacts. Static key resolution
+excludes HTTPS/JWKS lookup latency; production TLS, issuer interoperability and
+key rotation are not benchmarked. Physical deduplication gate #3 passed at
+920f6a0; full/parser CI #255 also passed after dependency retries.

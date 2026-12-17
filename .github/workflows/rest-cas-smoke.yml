@@ -93,6 +93,56 @@ jobs:
               curl -fsS 'http://127.0.0.1:17070/api/v1/files?limit=1' | python3 -c 'import json,sys; assert json.load(sys.stdin)==[]'
             done
           done
+      - name: Run secured CAS workloads
+        shell: bash
+        env:
+          DB_URL: jdbc:postgresql://127.0.0.1:5432/riddler_jwt
+          DB_USER: riddler
+          DB_PASSWORD: local-dev-only
+          STORAGE_TYPE: cas
+          SECURITY_MODE: jwt
+          JWT_ISSUER: https://benchmark.invalid
+          JWT_AUDIENCE: riddler
+          JWT_JWKS_URI: https://benchmark.invalid/keys
+          CAS_SINGLE_HOST: 'true'
+          CAS_TENANT_ID: 11111111-1111-4111-8111-111111111111
+          PORT: '17071'
+        run: |
+          set -euo pipefail
+          export PGPASSWORD="$DB_PASSWORD"
+          psql -h 127.0.0.1 -U "$DB_USER" -d riddler -v ON_ERROR_STOP=1 -c 'CREATE DATABASE riddler_jwt'
+          export STORAGE_PATH=$(mktemp -d)
+          tokens=$(mktemp -d)
+          pid=
+          trap 'if [[ -n "$pid" ]]; then kill "$pid" 2>/dev/null || true; wait "$pid" || true; fi; rm -rf "$STORAGE_PATH" "$tokens"' EXIT
+          JAR=riddler-server/target/riddler-server-3.0.0-SNAPSHOT.jar
+          java -cp "$JAR" dk.dc.riddler.composed.CasStorageProvider initialize
+          java -cp "riddler-server/target/test-classes:$JAR" dk.dc.riddler.server.lifecycle.JwtBenchmarkMain "$tokens" >rest-cas-results/jwt-server.log 2>&1 &
+          pid=$!
+          for i in $(seq 1 60); do
+            kill -0 "$pid"
+            if [[ -f "$tokens/ready" ]]; then break; fi
+            sleep 1
+          done
+          test -f "$tokens/ready"
+          base=http://127.0.0.1:17071
+          curl -fsS "$base/health/live"
+          check_status() {
+            local expected="$1"; shift
+            test "$(curl -sS -o /dev/null -w '%{http_code}' "$@")" = "$expected"
+          }
+          check_status 401 "$base/api/v1/files"
+          check_status 403 -H "Authorization: Bearer $(cat "$tokens/foreign")" "$base/api/v1/files"
+          check_status 403 -H "Authorization: Bearer $(cat "$tokens/read")" -X POST "$base/api/v1/files"
+          export JWT_TOKEN=$(cat "$tokens/valid")
+          for size in 4096 1048576; do
+            for duplicates in 0 50 100; do
+              BASE_URL="$base" FILE_BYTES="$size" VUS=4 ITERATIONS=4 DUPLICATE_PERCENT="$duplicates" \
+                k6 run --summary-export="rest-cas-results/jwt-size-$size-duplicates-$duplicates.json" benchmarks/rest/lifecycle.js
+              curl -fsS -H "Authorization: Bearer $JWT_TOKEN" "$base/api/v1/files?limit=1" | python3 -c 'import json,sys; assert json.load(sys.stdin)==[]'
+            done
+          done
+          unset JWT_TOKEN
       - uses: actions/upload-artifact@v4
         if: always()
         with:
