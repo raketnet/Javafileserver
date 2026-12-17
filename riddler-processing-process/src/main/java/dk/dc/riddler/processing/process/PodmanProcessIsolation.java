@@ -32,10 +32,10 @@ public final class PodmanProcessIsolation implements ProcessIsolation {
     /** Logical workload identifier used by ProcessSupervisor, not an arbitrary command. */
     public List<String> workload(){return List.of(executable.toString(),image);}
 
-    List<String> runCommand(String name){
+    List<String> createCommand(String name){
         if(!name.matches("riddler-parser-[a-f0-9]{32}"))
             throw new IllegalArgumentException("Invalid container identity");
-        return List.of(executable.toString(),"run","--name",name,"--pull=never","-i",
+        return List.of(executable.toString(),"create","--name",name,"--pull=never","-i",
                 "--network=none","--read-only","--cap-drop=ALL","--security-opt=no-new-privileges",
                 "--memory=256m","--memory-swap=256m","--cpus=1","--pids-limit=64",
                 "--tmpfs","/tmp:rw,noexec,nosuid,nodev,size=32m","--user=10001:10001",
@@ -55,8 +55,23 @@ public final class PodmanProcessIsolation implements ProcessIsolation {
                 "name=^riddler-parser-","--format","{{.ID}}"),Duration.ofSeconds(5));
         if(!residual.isBlank())throw new IOException("Residual parser containers require administrator recovery");
         String name="riddler-parser-"+UUID.randomUUID().toString().replace("-","");
-        Process transport=runner.start(runCommand(name));
-        return new Sandbox(name,transport);
+        try{
+            String id=runner.query(createCommand(name),Duration.ofSeconds(10)).strip();
+            if(!id.matches("[a-f0-9]{64}"))throw new IOException("Invalid created container ID");
+            String registered=runner.query(List.of(executable.toString(),"inspect","--type","container",
+                    "--format","{{.Id}} {{.State.Status}}",name),Duration.ofSeconds(5)).strip();
+            if(!registered.equals(id+" created")&&!registered.equals(id+" configured"))
+                throw new IOException("Container registration not verified");
+            Process transport=runner.start(List.of(executable.toString(),"start","--attach","--interactive",id));
+            return new Sandbox(name,transport);
+        }catch(IOException|RuntimeException|Error failure){
+            // Cleanup by generated name even when create did not return an ID.
+            boolean interrupted=Thread.interrupted();
+            try{remove(name,System.nanoTime()+Duration.ofSeconds(10).toNanos());}
+            catch(IOException|RuntimeException|Error cleanup){failure.addSuppressed(cleanup);}
+            finally{if(interrupted)Thread.currentThread().interrupt();}
+            throw failure;
+        }
     }
 
     private final class Sandbox implements ProcessSandbox {
@@ -70,7 +85,7 @@ public final class PodmanProcessIsolation implements ProcessIsolation {
             if(removed)return;
             if(budget.isNegative()||budget.isZero())throw new IllegalArgumentException("Invalid cleanup budget");
             long deadline=System.nanoTime()+budget.toNanos();
-            // Stop the run client first to prevent it racing a subsequent removal.
+            // Stop the attach client first to prevent it racing a subsequent removal.
             if(transport.isAlive())transport.destroyForcibly();
             try{
                 if(!transport.waitFor(remaining(deadline).toNanos(),TimeUnit.NANOSECONDS))
@@ -79,13 +94,16 @@ public final class PodmanProcessIsolation implements ProcessIsolation {
                 Thread.currentThread().interrupt();
                 throw new InterruptedIOException("Container cleanup interrupted");
             }
-            runner.query(List.of(executable.toString(),"rm","--force","--ignore",name),remaining(deadline));
-            // Verify absence in the same local runtime namespace.
-            String ids=runner.query(List.of(executable.toString(),"ps","--all","--filter","name=^"+name+"$",
-                    "--format","{{.ID}}"),remaining(deadline));
-            if(!ids.isBlank())throw new IOException("Container removal not verified");
+            remove(name,deadline);
             removed=true;
         }
+    }
+
+    private void remove(String name,long deadline)throws IOException{
+        runner.query(List.of(executable.toString(),"rm","--force","--ignore",name),remaining(deadline));
+        String ids=runner.query(List.of(executable.toString(),"ps","--all","--filter","name=^"+name+"$",
+                "--format","{{.ID}}"),remaining(deadline));
+        if(!ids.isBlank())throw new IOException("Container removal not verified");
     }
 
     private static Duration remaining(long deadline)throws IOException{

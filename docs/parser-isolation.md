@@ -199,3 +199,13 @@ exchange. Added direct control transport regression tests for output bounds,
 nonzero exits and deadlines. No changes to public configuration or activation.
 Remaining review items: registration/cleanup races, exclusive runtime ownership,
 control subprocess descendant cleanup and target-host qualification.
+
+Lifecycle refactoring: the Java adapter creates the container synchronously,
+validates its full ID and registered pre-start state, and only then attaches
+and starts the immutable ID. Partial startup failures attempt removal by the
+reserved name, including when creation did not return an ID. Cleanup failures
+are suppressed on the original failure and the supervisor remains fenced.
+Existing real-runtime tests exercise the new sequence. The pre-start check is
+identity/state verification, not effective policy attestation. A timed-out
+create subprocess and concurrent external owners still require review; the
+runtime account must remain exclusive. Qualification pending.
