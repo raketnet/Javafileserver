@@ -20,7 +20,7 @@ public final class HttpObservations {
             if (start == null) return;
             ctx.attribute(START, null);
             try {
-                telemetry.completed(operation(ctx.method().name(), ctx.endpoint() == null ? null : ctx.endpoint().path()),
+                telemetry.completed(operation(ctx.method().name(), ctx.endpoint() == null ? null : ctx.endpoint().path),
                         HttpTelemetry.Status.fromCode(ctx.statusCode()), System.nanoTime() - start);
             } catch (RuntimeException ignored) {}
         });
