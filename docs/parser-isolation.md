@@ -228,3 +228,9 @@ against arbitrary external Podman commands, differing directories, or JVM/host
 crashes; residual inspection and administrator recovery remain necessary.
 Unit tests cover contention and release within one JVM; cross-JVM validation
 and latest container CI remain pending. Production activation stays disabled.
+
+Runtime lease regression now launches a separate JVM and checks contention,
+subsequent acquisition and release. This exercises cooperating processes on
+the same local lock file; crash recovery and arbitrary external runtime use
+are not established by this test. ClamAV live qualification #3 passed at
+6e95a5b. Latest container and cross-JVM qualification remain pending.
