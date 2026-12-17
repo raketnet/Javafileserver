@@ -1,4 +1,4 @@
-package dk.dc.riddler.processing.tika;
+package dk.dc.riddler.parser.protocol;
 
 import java.io.*;
 import java.util.Arrays;
@@ -6,6 +6,18 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ParserProtocolTest {
+    @Test void exactAllocationCodecMatchesStreamCodec()throws IOException{
+        byte[] data={1,2,3};
+        byte[] frame=ParserProtocol.encodeRequest(new ByteArrayInputStream(data),data.length);
+        var expected=new ByteArrayOutputStream();
+        ParserProtocol.writeRequest(expected,new ByteArrayInputStream(data),data.length);
+        assertArrayEquals(expected.toByteArray(),frame);
+        assertArrayEquals(data,ParserProtocol.decodeRequest(new ByteArrayInputStream(frame)));
+        assertThrows(IOException.class,()->ParserProtocol.decodeRequest(new ByteArrayInputStream(Arrays.copyOf(frame,frame.length+1))));
+        assertThrows(IOException.class,()->ParserProtocol.encodeRequest(new ByteArrayInputStream(data),2));
+        assertThrows(IOException.class,()->ParserProtocol.encodeRequest(new ByteArrayInputStream(data),4));
+    }
+
     @Test void requestRoundTrip()throws IOException{
         byte[] content={1,2,3};
         var frame=new ByteArrayOutputStream();

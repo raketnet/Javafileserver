@@ -1,4 +1,4 @@
-package dk.dc.riddler.processing.tika;
+package dk.dc.riddler.parser.protocol;
 
 import java.io.*;
 import java.nio.ByteBuffer;
@@ -6,18 +6,43 @@ import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 
 /** RDP1 framing. Streams remain owned by the caller; deadlines belong to the supervisor. */
-final class ParserProtocol {
-    static final int MAX_INPUT=25*1024*1024;
-    static final int MAX_RESPONSE=32*1024;
+public final class ParserProtocol {
+    public static final int MAX_INPUT=25*1024*1024;
+    public static final int MAX_RESPONSE=32*1024;
+    public static final int REQUEST_HEADER_SIZE=12;
+    public static final int RESPONSE_HEADER_SIZE=8;
     private static final int MAGIC=0x52445031;
 
     private ParserProtocol(){}
 
-    static void validateLength(long length,long maximum)throws IOException{
+    public static void validateLength(long length,long maximum)throws IOException{
         if(length<0||length>maximum)throw new IOException("Invalid frame length");
     }
 
-    static void writeRequest(OutputStream target,InputStream content,long length)throws IOException{
+    /** Allocate exactly one bounded frame; never close caller-owned content. */
+    public static byte[] encodeRequest(InputStream content,long length)throws IOException{
+        validateLength(length,MAX_INPUT);
+        byte[] frame=new byte[(int)length+REQUEST_HEADER_SIZE];
+        ByteBuffer.wrap(frame).putInt(MAGIC).putLong(length);
+        var in=new DataInputStream(content);
+        in.readFully(frame,REQUEST_HEADER_SIZE,(int)length);
+        requireEof(in);
+        return frame;
+    }
+
+    /** Read one complete frame without duplicating the document buffer. */
+    public static byte[] decodeRequest(InputStream source)throws IOException{
+        var in=new DataInputStream(source);
+        requireMagic(in);
+        long length=in.readLong();
+        validateLength(length,MAX_INPUT);
+        byte[] content=new byte[(int)length];
+        in.readFully(content);
+        requireEof(in);
+        return content;
+    }
+
+    public static void writeRequest(OutputStream target,InputStream content,long length)throws IOException{
         validateLength(length,MAX_INPUT);
         var out=new DataOutputStream(target);
         out.writeInt(MAGIC);
@@ -27,7 +52,7 @@ final class ParserProtocol {
         out.flush();
     }
 
-    static void readRequest(InputStream source,OutputStream target)throws IOException{
+    public static void readRequest(InputStream source,OutputStream target)throws IOException{
         var in=new DataInputStream(source);
         requireMagic(in);
         long length=in.readLong();
@@ -36,7 +61,7 @@ final class ParserProtocol {
         requireEof(in);
     }
 
-    static void writeResponse(OutputStream target,String json)throws IOException{
+    public static void writeResponse(OutputStream target,String json)throws IOException{
         if(json.length()>MAX_RESPONSE)throw new IOException("Invalid frame length");
         var encoded=StandardCharsets.UTF_8.newEncoder()
                 .onMalformedInput(CodingErrorAction.REPORT)
@@ -52,7 +77,7 @@ final class ParserProtocol {
         out.flush();
     }
 
-    static String readResponse(InputStream source)throws IOException{
+    public static String readResponse(InputStream source)throws IOException{
         var in=new DataInputStream(source);
         requireMagic(in);
         int length=in.readInt();

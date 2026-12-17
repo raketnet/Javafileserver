@@ -140,6 +140,7 @@ be qualified before untrusted exposure. See [security deployment](docs/security-
 | GET | /api/v1/files/{id}/metadata | files:read |
 | GET | /api/v1/files/{id} | files:read |
 | DELETE | /api/v1/files/{id} | files:delete |
+| GET | /api/v1/files/{id}/processing?limit=16&offset=0 | files:read (secured CAS only) |
 
 Example authenticated calls (TOKEN is a valid access token obtained from your
 identity provider; keep it secret):
@@ -162,17 +163,32 @@ See [API reference](docs/api.md).
 
 ## Architecture
 
+Riddler separates application services, domain contracts and infrastructure
+adapters. The HTTP server is a composition root, not the owner of storage
+implementation details.
+
 ```mermaid
-flowchart TD
-    Client[HTTP client] --> API[REST API]
-    API --> Security[Authentication and authorization]
-    Security --> Service[File service]
-    Embedded[Trusted Java caller] --> Service
-    Service --> Storage[FileStorage port]
-    Storage --> Providers[Storage providers]
-    Providers --> PG[(PostgreSQL)]
-    Providers --> FS[Local filesystem]
-    Providers --> S3[S3-compatible storage]
+flowchart TB
+    HTTP[HTTP clients] --> API[Javalin REST API]
+    API --> AUTH[Authentication and authorization]
+    JAVA[Trusted embedded Java callers] --> SERVICE
+    AUTH --> SERVICE[File service]
+    SERVICE --> CORE[Core storage contracts]
+    ROOT[Server startup composition] -.-> SPI[Provider SPI / ServiceLoader]
+    SPI -.-> ADAPTERS
+    CORE --> ADAPTERS
+
+    subgraph ADAPTERS[Storage adapters]
+        FS[Filesystem]
+        PG[PostgreSQL]
+        COMP[Composed / CAS / CAS-S3]
+    end
+
+    FS --> DISK[(Local filesystem)]
+    PG --> DB[(PostgreSQL)]
+    COMP --> DB
+    COMP --> DISK
+    COMP --> S3[(S3-compatible storage)]
 ```
 
 Core defines storage contracts; service owns orchestration; adapters implement
@@ -180,6 +196,62 @@ infrastructure. Startup composition selects providers through the SPI.
 The JWT implementation is isolated in its own adapter module.
 Embedded callers are trusted and must enforce their own authorization boundary;
 they retain ownership of upload streams and must close download streams.
+
+### Experimental content processing
+
+Content processing is developed separately from the available server file API.
+The following diagram shows the experimental extraction components and their
+intended integration boundary. The dashed connections are not enabled server
+runtime paths. The operating-system sandbox is a required deployment gate,
+not an implemented security guarantee.
+
+```mermaid
+flowchart TB
+    SERVER[File server / storage service]
+    SERVER -. Future integration .-> JOBS[Durable processing jobs]
+    JOBS --> PORT[ContentProcessor SPI]
+    PORT --> TIKA[IsolatedTikaProcessor]
+    TIKA --> SUP[ProcessSupervisor]
+    TIKA --> PROTO[RDP1 protocol contracts]
+    SUP -->|Bounded stdin / stdout| CHILD
+
+    subgraph CHILD[Separate parser JVM - implemented]
+        ENTRY[ParserChildMain] --> MIME[MIME detection]
+        MIME --> TXT[Plain text]
+        MIME --> PDF[PDF text layer]
+        MIME --> ZIP[ZIP expansion and directory guards]
+        ZIP --> OOXML[OOXML format and relationship policy]
+        OOXML --> WORD[DOCX]
+        OOXML --> EXCEL[XLSX]
+        OOXML --> SLIDES[PPTX]
+        TXT --> BOUND[BoundedText]
+        PDF --> BOUND
+        WORD --> BOUND
+        EXCEL --> BOUND
+        SLIDES --> BOUND
+    end
+
+    PROTO -. Shared framing and response schema .-> ENTRY
+    SANDBOX[Required OS sandbox - not implemented] -. Future containment .-> CHILD
+```
+
+The parser runs in a separate JVM and communicates over a bounded binary
+protocol. PDFBox and Apache POI are isolated in the parser runtime module.
+Extraction is advisory, not malware scanning. The experimental parser is not
+registered as an active server processing pipeline. OS-enforced resource limits,
+network and filesystem isolation, and descendant cleanup must be qualified
+before processing untrusted documents in production.
+
+Build and test the experimental parser independently:
+
+```bash
+mvn -pl riddler-parser-runtime -am clean verify
+python3 scripts/smoke-test-parser.py
+```
+
+See the [architecture guide](docs/architecture.md) and
+[content processing design and qualification gates](docs/phase-8-plan.md),
+and [experimental Linux isolation requirements](docs/parser-isolation.md).
 
 ## Configuration
 
@@ -215,6 +287,6 @@ Keep coordinated database and binary backups. Never reuse namespace markers,
 switch providers against existing data or run multiple active coordinators.
 Logical deletion is permanent. CAS-S3 reconciliation retains generation
 tombstones. No malware quarantine, distributed fencing or production SLA is
-provided. Content processing is not yet available in the server.
+provided. Production extraction and malware scanning are not enabled. Secured CAS exposes read-only experimental processing status.
 
 For development and contribution details, see the [roadmap](docs/roadmap.md).

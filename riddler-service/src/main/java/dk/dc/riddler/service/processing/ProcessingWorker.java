@@ -35,7 +35,13 @@ public final class ProcessingWorker {
 
     /** At most one claim per slot. Never prefetch work that may expire in a queue. */
     public synchronized boolean runOnce() throws IOException{
-        var claimed=jobs.claim(tenant,processor,revision,1,maxAttempts,lease);
+        return runOnce(ProcessingTelemetry.NONE);
+    }
+
+    synchronized boolean runOnce(ProcessingTelemetry telemetry)throws IOException{
+        java.util.List<ProcessingClaim> claimed;
+        try{claimed=jobs.claim(tenant,processor,revision,1,maxAttempts,lease);}
+        catch(IOException|RuntimeException e){record(telemetry,ProcessingTelemetry.Transition.REPOSITORY_ERROR);throw e;}
         if(claimed.isEmpty())return false;
         if(claimed.size()!=1)throw new IOException("Unexpected claim count");
         var claim=claimed.getFirst();
@@ -57,12 +63,23 @@ public final class ProcessingWorker {
                     throw new IOException("Incomplete scan");
             }
         }catch(IOException|RuntimeException failure){
-            jobs.fail(claim,maxAttempts,retryDelay);
+            boolean accepted;
+            try{accepted=jobs.fail(claim,maxAttempts,retryDelay);}
+            catch(IOException|RuntimeException e){record(telemetry,ProcessingTelemetry.Transition.REPOSITORY_ERROR);throw e;}
+            record(telemetry,!accepted?ProcessingTelemetry.Transition.FENCED:
+                    claim.attempt()>=maxAttempts?ProcessingTelemetry.Transition.FAILED:ProcessingTelemetry.Transition.RETRY);
             return true;
         }
         // Do not turn an ambiguous database completion into a new failure transition.
-        jobs.complete(claim,result);
+        boolean accepted;
+        try{accepted=jobs.complete(claim,result);}
+        catch(IOException|RuntimeException e){record(telemetry,ProcessingTelemetry.Transition.REPOSITORY_ERROR);throw e;}
+        record(telemetry,accepted?ProcessingTelemetry.Transition.COMPLETED:ProcessingTelemetry.Transition.FENCED);
         return true;
+    }
+
+    private static void record(ProcessingTelemetry telemetry,ProcessingTelemetry.Transition transition){
+        try{telemetry.transition(transition);}catch(RuntimeException ignored){/* Observability is not a job transition. */}
     }
 
     /** Non-owning input; enforces expected size and records failures even if swallowed. */

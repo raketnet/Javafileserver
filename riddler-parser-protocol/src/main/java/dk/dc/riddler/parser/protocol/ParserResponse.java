@@ -1,26 +1,41 @@
-package dk.dc.riddler.processing.tika;
+package dk.dc.riddler.parser.protocol;
 
 import com.fasterxml.jackson.core.*;
 import java.io.IOException;
+import java.io.StringWriter;
 import java.nio.charset.StandardCharsets;
 
 /** Strict, bounded response schema; never interprets extracted text as instructions. */
-record ParserResponse(String detectedMimeType,String text,boolean truncated) {
+public record ParserResponse(String detectedMimeType,String text,boolean truncated) {
+    public static final int MAX_TEXT_LENGTH=4096;
+    public static final int MAX_MIME_LENGTH=256;
     private static final JsonFactory JSON=JsonFactory.builder()
             .enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION)
             .streamReadConstraints(StreamReadConstraints.builder()
-                    .maxNestingDepth(2).maxStringLength(4096).maxNameLength(64).build())
+                    .maxNestingDepth(2).maxStringLength(MAX_TEXT_LENGTH).maxNameLength(64).build())
             .build();
 
-    ParserResponse {
+    public ParserResponse {
         if(detectedMimeType==null||detectedMimeType.isBlank()
-                ||detectedMimeType.length()>256||text==null||text.length()>4096
+                ||detectedMimeType.length()>MAX_MIME_LENGTH||text==null||text.length()>MAX_TEXT_LENGTH
                 ||!StandardCharsets.UTF_8.newEncoder().canEncode(detectedMimeType)
                 ||!StandardCharsets.UTF_8.newEncoder().canEncode(text))
             throw new IllegalArgumentException("Invalid parser response");
     }
 
-    static ParserResponse parse(String json)throws IOException{
+    public String toJson()throws IOException{
+        var json=new StringWriter();
+        try(var generator=JSON.createGenerator(json)){
+            generator.writeStartObject();
+            generator.writeStringField("detectedMimeType",detectedMimeType);
+            generator.writeStringField("text",text);
+            generator.writeBooleanField("truncated",truncated);
+            generator.writeEndObject();
+        }
+        return json.toString();
+    }
+
+    public static ParserResponse parse(String json)throws IOException{
         if(json==null||json.length()>ParserProtocol.MAX_RESPONSE
                 ||!StandardCharsets.UTF_8.newEncoder().canEncode(json)
                 ||json.getBytes(StandardCharsets.UTF_8).length>ParserProtocol.MAX_RESPONSE)
@@ -56,6 +71,8 @@ record ParserResponse(String detectedMimeType,String text,boolean truncated) {
             throw invalid();
         }
     }
+
+    @Override public String toString(){return "ParserResponse[redacted]";}
 
     private static IOException invalid(){return new IOException("Invalid parser response");}
 }

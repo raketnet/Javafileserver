@@ -1,0 +1,133 @@
+"""Exercise the packaged parser over RDP1, without test classpath or Docker."""
+import json
+import pathlib
+import struct
+import subprocess
+import tempfile
+import argparse
+import shutil
+import importlib.util
+import uuid
+import re
+
+root = pathlib.Path(__file__).resolve().parents[1]
+jar = root / "riddler-parser-runtime/target/riddler-parser-runtime-3.0.0-SNAPSHOT-standalone.jar"
+assert jar.is_file(), "Standalone parser artifact missing"
+parser = argparse.ArgumentParser()
+mode = parser.add_mutually_exclusive_group()
+mode.add_argument("--container", choices=["podman", "docker"], help="Local container qualification")
+mode.add_argument("--systemd", action="store_true", help="Administrator-only disposable Linux qualification")
+args = parser.parse_args()
+if args.container:
+    runtime = shutil.which(args.container)
+    assert runtime, 'Container runtime unavailable'
+    image = subprocess.check_output([runtime, 'image', 'inspect', '--format', '{{.Id}}', 'riddler-parser:qualification'], text=True, timeout=15).strip()
+    if re.fullmatch(r'[a-f0-9]{64}', image):
+        image = 'sha256:' + image
+    assert re.fullmatch(r'sha256:[a-f0-9]{64}', image), 'Expected immutable local image ID'
+if args.systemd:
+    spec = importlib.util.spec_from_file_location("qualification", root / "scripts/qualify-parser-linux.py")
+    qualification = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(qualification)
+    java = shutil.which("java")
+    assert java, "Java executable unavailable"
+def sample_pdf():
+    """Generate a deterministic, valid one-page PDF without external dependencies."""
+    stream = b"BT /F1 12 Tf 40 700 Td (Riddler PDF smoke test) Tj ET"
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        b"<< /Length " + str(len(stream)).encode() + b" >>\nstream\n" + stream + b"\nendstream",
+    ]
+    pdf = bytearray(b"%PDF-1.4\n")
+    offsets = []
+    for index, obj in enumerate(objects, 1):
+        offsets.append(len(pdf))
+        pdf.extend(f"{index} 0 obj\n".encode() + obj + b"\nendobj\n")
+    xref = len(pdf)
+    pdf.extend(f"xref\n0 {len(objects)+1}\n0000000000 65535 f \n".encode())
+    for offset in offsets:
+        pdf.extend(f"{offset:010d} 00000 n \n".encode())
+    pdf.extend(f"trailer\n<< /Size {len(objects)+1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode())
+    return bytes(pdf)
+
+
+with tempfile.TemporaryDirectory(prefix="riddler-parser-", dir="/var/lib" if args.systemd else None) as work:
+    if args.systemd:
+        pathlib.Path(work).chmod(0o755)
+        staged = pathlib.Path(work) / "parser.jar"
+        shutil.copyfile(jar, staged)
+        staged.chmod(0o644)
+
+    def exchange(data):
+        if args.container:
+            name = "riddler-parser-" + uuid.uuid4().hex
+            try:
+                return subprocess.run(
+                    [runtime, "run", "--name", name, "--pull=never", "-i",
+                     "--network=none", "--read-only", "--cap-drop=ALL",
+                     "--security-opt=no-new-privileges", "--memory=256m",
+                     "--memory-swap=256m", "--cpus=1", "--pids-limit=64",
+                     "--tmpfs", "/tmp:rw,noexec,nosuid,nodev,size=32m",
+                     "--user=10001:10001", "--log-driver=none", image],
+                    input=struct.pack(">Iq", 0x52445031, len(data)) + data,
+                    stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                    timeout=30, check=False,
+                )
+            finally:
+                subprocess.run([runtime, "rm", "-f", name], check=True,
+                               stdout=subprocess.DEVNULL, timeout=10)
+        if args.systemd:
+            return qualification.isolated_run(
+                [java, "-XX:+UseSerialGC", "-XX:ActiveProcessorCount=1", "-Xmx128m",
+                 "-Djava.io.tmpdir=/tmp", "-jar", str(staged)],
+                input=struct.pack(">Iq", 0x52445031, len(data)) + data,
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False,
+            )
+        return subprocess.run(
+            ["java", "-Xmx128m", "-jar", str(jar)],
+            input=struct.pack(">Iq", 0x52445031, len(data)) + data,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            cwd=work, timeout=30, check=False,
+        )
+
+    def extract(data):
+        result = exchange(data)
+        assert result.returncode == 0, "Parser process failed"
+        assert 8 <= len(result.stdout) <= 32776, "Invalid response size"
+        magic, length = struct.unpack(">II", result.stdout[:8])
+        assert magic == 0x52445031 and length == len(result.stdout) - 8
+        response = json.loads(result.stdout[8:].decode("utf-8", errors="strict"))
+        assert set(response) == {"detectedMimeType", "text", "truncated"}
+        return response
+
+    assert extract(b"Hello world\n") == {
+        "detectedMimeType": "text/plain", "text": "Hello world\n", "truncated": False
+    }
+    long_text = extract(b"hello " * 1000)
+    assert len(long_text["text"]) == 4096 and long_text["truncated"] is True
+    pdf = extract(sample_pdf())
+    assert pdf["detectedMimeType"] == "application/pdf"
+    assert "Riddler PDF smoke test" in pdf["text"]
+    assert pdf["truncated"] is False
+    fixtures = jar.parent / "office-smoke-fixtures"
+    office_formats = [
+        ("sample.docx", "wordprocessingml.document", "Riddler Word smoke test"),
+        ("sample.xlsx", "spreadsheetml.sheet", "Riddler Excel smoke test"),
+        ("sample.pptx", "presentationml.presentation", "Riddler PowerPoint smoke test"),
+    ]
+    for filename, mime, expected in office_formats:
+        data = (fixtures / filename).read_bytes()
+        office = extract(data)
+        assert office["detectedMimeType"] == "application/vnd.openxmlformats-officedocument." + mime
+        assert expected in office["text"] and office["truncated"] is False
+        if filename.endswith(".xlsx"):
+            assert "123.0" in office["text"], "Cached formula result missing"
+        rejected_office = exchange(data[:100])
+        assert rejected_office.returncode != 0 and not rejected_office.stdout
+    rejected = exchange(b"%PDF-1.7\n")
+    assert rejected.returncode != 0 and not rejected.stdout
+    assert extract(b"Hello world\n")["text"] == "Hello world\n"
+print("Standalone parser smoke test passed")

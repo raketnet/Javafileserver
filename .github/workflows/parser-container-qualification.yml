@@ -1,0 +1,64 @@
+name: Parser container qualification
+on:
+  push:
+    branches: [phase-8-isolated-extraction]
+    paths:
+      - 'riddler-parser-runtime/**'
+      - 'riddler-processing-process/**'
+      - 'scripts/smoke-test-parser.py'
+      - 'scripts/qualify-parser-container.sh'
+      - '.github/workflows/parser-container-qualification.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  parser-container:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Build parser and fixtures
+        run: mvn -B -pl riddler-parser-runtime -am clean verify
+      - name: Build qualification image
+        run: docker build -t riddler-parser:qualification riddler-parser-runtime
+      - name: Verify effective Docker policy
+        run: bash scripts/qualify-parser-container.sh docker
+      - name: Exercise all formats in isolated containers
+        run: python3 scripts/smoke-test-parser.py --container docker
+  rootless-podman:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Install Podman
+        run: sudo apt-get update && sudo apt-get install -y podman
+      - name: Verify rootless runtime
+        run: |
+          test "$(podman info --format '{{.Host.Security.Rootless}} {{.Host.CgroupsVersion}}')" = 'true v2'
+      - name: Build parser and image
+        run: |
+          mvn -B -pl riddler-parser-runtime -am clean verify
+          podman build -t riddler-parser:qualification riddler-parser-runtime
+      - name: Verify effective rootless Podman policy
+        run: bash scripts/qualify-parser-container.sh podman
+      - name: Qualify formats and Java launcher
+        run: |
+          python3 scripts/smoke-test-parser.py --container podman
+          image="$(podman image inspect --format '{{.Id}}' riddler-parser:qualification)"
+          image="${image#sha256:}"
+          [[ "$image" =~ ^[a-f0-9]{64}$ ]]
+          export RIDDLER_PODMAN_IMAGE="sha256:$image"
+          mvn -B -pl riddler-processing-process -am clean verify
+      - name: Verify no residual parser containers
+        if: always()
+        run: test -z "$(podman ps -a --filter name=riddler-parser- --format '{{.ID}}')"

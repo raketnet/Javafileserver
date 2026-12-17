@@ -1,1 +1,2 @@
 dk.dc.riddler.processing.tika.TikaProcessorProvider
+dk.dc.riddler.processing.tika.PodmanTikaProcessorProvider

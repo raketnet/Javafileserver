@@ -5,6 +5,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.*;
+import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * Experimental single-slot supervisor for a trusted executable.
@@ -18,10 +19,31 @@ public final class ProcessSupervisor {
     private final Path directory;
     private final long timeoutNanos;
     private final int inputLimit,outputLimit;
-    private boolean unusable;
+    private final ReentrantLock slot=new ReentrantLock();
+    private volatile boolean unusable;
+    private final ProcessIsolation isolation;
+    private final IsolationPolicy policy;
 
     public ProcessSupervisor(List<String> command,Path directory,Duration timeout,
                              int inputLimit,int outputLimit){
+        this(command,directory,timeout,inputLimit,outputLimit,null,null);
+    }
+
+    /** Explicit isolated execution path; no unrestricted fallback on failure. */
+    public static ProcessSupervisor isolated(List<String> command,Path directory,
+            Duration timeout,int inputLimit,int outputLimit,
+            ProcessIsolation isolation,IsolationPolicy policy){
+        java.util.Objects.requireNonNull(isolation);
+        java.util.Objects.requireNonNull(policy);
+        if(policy.runtimeLimit().compareTo(timeout)>0)
+            throw new IllegalArgumentException("Isolation runtime exceeds supervisor deadline");
+        return new ProcessSupervisor(command,directory,timeout,inputLimit,outputLimit,isolation,policy);
+    }
+
+    private ProcessSupervisor(List<String> command,Path directory,Duration timeout,
+            int inputLimit,int outputLimit,ProcessIsolation isolation,IsolationPolicy policy){
+        this.isolation=isolation;
+        this.policy=policy;
         this.command=List.copyOf(command);
         if(this.command.isEmpty()||!Path.of(this.command.getFirst()).isAbsolute()
                 ||!directory.isAbsolute()||timeout.compareTo(Duration.ofMillis(1))<0
@@ -34,8 +56,17 @@ public final class ProcessSupervisor {
         this.outputLimit=outputLimit;
     }
 
+    /** True after launch or cleanup failure; never reset automatically. */
+    public boolean isUnavailable(){return unusable;}
+
     /** Caller must not mutate input during execution. No result from a failed attempt. */
-    public synchronized byte[] execute(byte[] input)throws IOException{
+    public byte[] execute(byte[] input)throws IOException{
+        if(!slot.tryLock())throw new IOException("Process supervisor already busy");
+        try{return executeInSlot(input);}
+        finally{slot.unlock();}
+    }
+
+    private byte[] executeInSlot(byte[] input)throws IOException{
         if(unusable)throw new IOException("Supervisor unavailable after failed cleanup");
         if(input.length>inputLimit)throw new IOException("Process input exceeds limit");
         if(Thread.currentThread().isInterrupted())throw new InterruptedIOException("Process interrupted");
@@ -44,9 +75,29 @@ public final class ProcessSupervisor {
                 .redirectError(ProcessBuilder.Redirect.DISCARD);
         builder.environment().clear();
         // OS process creation itself is synchronous and cannot be forcibly timed out here.
-        Process process=builder.start();
         ExecutorService executor=Executors.newVirtualThreadPerTaskExecutor();
+        Process process;
+        ProcessSandbox sandbox=null;
+        try{
+            if(isolation==null){
+                process=builder.start();
+            }else{
+                sandbox=java.util.Objects.requireNonNull(isolation.start(command,directory,policy));
+                process=java.util.Objects.requireNonNull(sandbox.process());
+            }
+        }catch(IOException|RuntimeException|Error failure){
+            executor.shutdownNow();
+            if(isolation!=null){
+                unusable=true;
+                if(sandbox!=null){
+                    try{sandbox.terminate(Duration.ofSeconds(5));}
+                    catch(IOException|RuntimeException|Error cleanup){failure.addSuppressed(cleanup);}
+                }
+            }
+            throw failure;
+        }
         boolean interrupted=false;
+        Throwable primary=null;
         try{
             var tasks=new ExecutorCompletionService<byte[]>(executor);
             tasks.submit(()->{
@@ -73,13 +124,21 @@ public final class ProcessSupervisor {
             return result;
         }catch(InterruptedException e){
             interrupted=true;
-            throw new InterruptedIOException("Process interrupted");
+            var failure=new InterruptedIOException("Process interrupted");
+            primary=failure;
+            throw failure;
         }catch(ExecutionException e){
-            throw new IOException("Process communication failed");
+            var failure=new IOException("Process communication failed");
+            primary=failure;
+            throw failure;
+        }catch(IOException|RuntimeException|Error failure){
+            primary=failure;
+            throw failure;
         }finally{
             // Kill before waiting on pipe tasks. This is direct-child cleanup only.
             try{
-                if(process.isAlive())process.destroyForcibly();
+                if(sandbox!=null)sandbox.terminate(Duration.ofSeconds(5));
+                else if(process.isAlive())process.destroyForcibly();
                 executor.shutdownNow();
                 long cleanupDeadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(5);
                 boolean exited=false,terminated=false;
@@ -94,6 +153,11 @@ public final class ProcessSupervisor {
                     unusable=true;
                     throw new IOException("Process cleanup incomplete; supervisor disabled");
                 }
+            }catch(IOException|RuntimeException|Error cleanupFailure){
+                executor.shutdownNow();
+                unusable=true;
+                if(primary!=null)primary.addSuppressed(cleanupFailure);
+                else throw cleanupFailure;
             }finally{
                 if(interrupted)Thread.currentThread().interrupt();
             }

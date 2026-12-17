@@ -7,6 +7,12 @@
     </parent>
     <artifactId>riddler-processing-tika</artifactId>
     <dependencies>
+        <dependency><groupId>dk.dc.riddler</groupId><artifactId>riddler-parser-protocol</artifactId><version>${project.version}</version></dependency>
+        <dependency>
+            <groupId>dk.dc.riddler</groupId>
+            <artifactId>riddler-processing-process</artifactId>
+            <version>${project.version}</version>
+        </dependency>
         <dependency>
             <groupId>com.fasterxml.jackson.core</groupId>
             <artifactId>jackson-core</artifactId>

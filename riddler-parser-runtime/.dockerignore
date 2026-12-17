@@ -1,0 +1,4 @@
+**
+!Dockerfile
+!target/
+!target/riddler-parser-runtime-3.0.0-SNAPSHOT-standalone.jar
