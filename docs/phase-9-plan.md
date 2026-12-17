@@ -279,3 +279,19 @@ only after a mixed server workload demonstrates a bottleneck in the real
 call path, with recovery and shutdown regression tests. Existing lock and
 pool configuration remain unchanged. Mark isolated database performance
 qualification complete, with production admission a deferred optimization.
+
+## 9.5 Current storage baseline
+
+Requalify the phase 6 paired upload harness at the current revision, rather
+than using historical results as current capacity. The dedicated workflow
+runs 32 scenarios: local CAS and SeaweedFS 4.57 CAS-S3, 1/10 MiB payloads,
+4/8 workers, 0/100% duplicate selection, two trials with reversed profile
+order, 100 measured uploads each. Fixed 512 MiB test JVM maximum heap,
+seed 42, fresh PostgreSQL 17 and storage per scenario. Existing warm-up,
+raw upload samples, JVM process deltas, and paired Prometheus snapshots
+are retained; stage summary includes the new database pool acquisition
+metric. Validate 32 raw CSVs before summarizing. The workload bypasses HTTP,
+uses same-host S3, and does not measure cold reads or target network latency.
+The two repetitions are exploratory, not statistical proof of regression.
+No production tuning. Next isolate streaming allocations and mixed read/write
+behavior before deciding whether a storage optimization is warranted.
