@@ -168,3 +168,30 @@ The comparator now canonicalizes object keys recursively, preserving array
 order, all field names and values. Self-checks reject changed metadata, missing
 fields and reordered records. This tests the serialization-order hypothesis;
 actual success remains to be verified. No production changes.
+
+## Measured REST pagination results
+
+Run 50059865390 at 523bb7b passed 400 timed requests; semantic JSON comparison
+resolved the prior harness mismatch. Milliseconds (avg / median / p95 / p99 / max):
+
+| Offset | OFFSET | Cursor |
+| --- | --- | --- |
+| 100 | 1.25 / 1.07 / 2.33 / 2.76 / 2.79 | 1.34 / 1.07 / 2.40 / 4.18 / 4.82 |
+| 900 | 2.59 / 2.34 / 3.67 / 4.13 / 6.83 | 1.04 / 0.942 / 1.70 / 2.10 / 2.86 |
+
+At offset 900 mean latency is 59.8% lower. At offset 100 there is no
+clear benefit. Single VU, 1000 actual files, local development profile;
+known cursor, setup excluded, no capacity or JWT SLA claim. Full/parser
+#273 and filesystem #17, CAS #16, CAS-S3 #12 also passed.
+
+## Database acquisition telemetry
+
+The CAS catalog now observes DB_POOL_WAIT separately from DB_LOCK_WAIT,
+DB_READ and DB_MUTATE. Acquisition includes Hikari connection checkout,
+validation or creation, not only queue time. Existing read/mutation timers
+include acquisition; do not sum overlapping stages. The existing bounded
+stage/outcome metrics adapter exports the new timer without identifiers.
+Pool size (10), transaction isolation and lock scope are unchanged.
+Processing-job repository checkout is not covered by this new stage.
+A regression test checks successful acquisition/lock/read/mutation counts;
+concurrent measurement and failure-path qualification remain open.

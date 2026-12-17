@@ -70,10 +70,22 @@ public final class PostgresSharedContentRepository implements SharedContentRepos
         T map(ResultSet r) throws SQLException;
     }
 
+    private Connection acquire() throws SQLException {
+        long start=System.nanoTime();
+        var outcome=CasTelemetry.Outcome.FAILURE;
+        try {
+            var connection=pool.getConnection();
+            outcome=CasTelemetry.Outcome.SUCCESS;
+            return connection;
+        } finally {
+            CasTelemetry.report(telemetry,CasTelemetry.Stage.DB_POOL_WAIT,outcome,start);
+        }
+    }
+
     private <T> T read(Work<T> work) throws IOException {
         long start=System.nanoTime();
         var outcome=CasTelemetry.Outcome.FAILURE;
-        try (var c = pool.getConnection()) {
+        try (var c = acquire()) {
             T result=work.run(c);
             outcome=CasTelemetry.Outcome.SUCCESS;
             return result;
@@ -85,7 +97,7 @@ public final class PostgresSharedContentRepository implements SharedContentRepos
     private <T> T mutate(Work<T> work) throws IOException {
         long start=System.nanoTime();
         var outcome=CasTelemetry.Outcome.FAILURE;
-        try (var c = pool.getConnection()) {
+        try (var c = acquire()) {
             c.setTransactionIsolation(Connection.TRANSACTION_READ_COMMITTED);
             c.setAutoCommit(false);
             try {

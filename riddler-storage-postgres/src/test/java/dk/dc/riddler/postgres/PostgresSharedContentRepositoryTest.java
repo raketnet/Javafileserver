@@ -188,6 +188,23 @@ class PostgresSharedContentRepositoryTest {
         }
     }
 
+    @Test void catalogReportsPoolAcquisitionSeparatelyFromLockWait() throws Exception {
+        var stages=new java.util.concurrent.ConcurrentLinkedQueue<CasTelemetry.Stage>();
+        try(var r=new PostgresSharedContentRepository(db.getJdbcUrl(),db.getUsername(),db.getPassword(),
+                (stage,outcome,nanos)-> {
+                    if(outcome==CasTelemetry.Outcome.SUCCESS)stages.add(stage);
+                })) {
+            var u=upload(tenant);
+            r.reserve(u);
+            r.publishNew(tenant,u.operationId(),descriptor(u));
+            assertTrue(r.find(tenant,u.fileId()).isPresent());
+            assertEquals(3,java.util.Collections.frequency(stages,CasTelemetry.Stage.DB_POOL_WAIT));
+            assertEquals(2,java.util.Collections.frequency(stages,CasTelemetry.Stage.DB_LOCK_WAIT));
+            assertEquals(2,java.util.Collections.frequency(stages,CasTelemetry.Stage.DB_MUTATE));
+            assertEquals(1,java.util.Collections.frequency(stages,CasTelemetry.Stage.DB_READ));
+        }
+    }
+
     @Test void reservationRollbackAndConditionalAbandon() throws Exception {
         var a=upload(tenant);
         try(var r=repo()) {
