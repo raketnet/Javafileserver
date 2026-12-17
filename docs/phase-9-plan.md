@@ -452,3 +452,16 @@ binding, and verify metadata, byte-for-byte downloads, duplicate logical
 references, deletion isolation and restart recovery. Use synthetic fixtures
 and explicitly record backup/restore duration and integrity results. Do not
 claim online backup consistency or remote CAS recovery from this local drill.
+
+### Local CAS restore and abrupt restart
+
+Run 50125152039 at f8dddc2 passed the offline restore drill and full Maven
+CI passed at the same revision. Three logical references to two physical
+blobs restored successfully; two surviving references verified after deletion
+and graceful restart. Backup took 0.166 s, restore 0.230 s for the small
+synthetic dataset (not production capacity evidence). PostgreSQL 17 dump and
+restore tools run inside the service container with archive streaming to/from
+the runner. The next test kills the restored JVM with SIGKILL after completed
+operations and verifies acknowledged state, deletion visibility, catalog/blob
+integrity and readiness time on restart. This is not an in-flight publication
+fault injection or power-loss simulation. CI for the new test is pending.
