@@ -1,0 +1,83 @@
+name: REST sustained local CAS
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  cas:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: riddler
+          POSTGRES_USER: riddler
+          POSTGRES_PASSWORD: local-dev-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U riddler -d riddler"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - uses: grafana/setup-k6-action@v1
+        with:
+          k6-version: '0.57.0'
+      - run: mvn -B -pl riddler-server -am clean package -DskipTests
+      - name: Run sustained local CAS workload
+        shell: bash
+        env:
+          DB_URL: jdbc:postgresql://127.0.0.1:5432/riddler
+          DB_USER: riddler
+          DB_PASSWORD: local-dev-only
+          STORAGE_TYPE: cas
+          SECURITY_MODE: development
+          CAS_SINGLE_HOST: 'true'
+          CAS_TENANT_ID: 11111111-1111-4111-8111-111111111111
+          PORT: '17070'
+        run: |
+          set -euo pipefail
+          mkdir -p rest-sustained-results
+          export STORAGE_PATH=$(mktemp -d)
+          pid=
+          sampler=
+          heap_sampler=
+          trap 'for p in "$sampler" "$heap_sampler" "$pid"; do if [[ -n "$p" ]]; then kill "$p" 2>/dev/null || true; wait "$p" || true; fi; done; rm -rf "$STORAGE_PATH"' EXIT
+          JAR=riddler-server/target/riddler-server-3.0.0-SNAPSHOT.jar
+          java -cp "$JAR" dk.dc.riddler.composed.CasStorageProvider initialize
+          java -Xms512m -Xmx512m -Xlog:gc*:file=rest-sustained-results/gc.log:time,uptime,level,tags -jar "$JAR" >rest-sustained-results/server.log 2>&1 &
+          pid=$!
+          for i in $(seq 1 60); do
+            kill -0 "$pid"
+            if curl -fsS http://127.0.0.1:17070/health/ready >/dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:17070/health/ready
+          java -version >rest-sustained-results/environment.txt 2>&1
+          lscpu >>rest-sustained-results/environment.txt
+          free -m >>rest-sustained-results/environment.txt
+          df -T "$STORAGE_PATH" >>rest-sustained-results/environment.txt
+          python3 benchmarks/rest/sample-process.py "$pid" rest-sustained-results/process.csv &
+          sampler=$!
+          jstat -gc "$pid" 1000 >rest-sustained-results/heap-gc.txt &
+          heap_sampler=$!
+          BASE_URL=http://127.0.0.1:17070 FILE_BYTES=1048576 VUS=4 ITERATIONS=600 DUPLICATE_PERCENT=50 REQUEST_PACE_SECONDS=0.1 \
+            k6 run --summary-export=rest-sustained-results/sustained.json benchmarks/rest/lifecycle.js
+          kill -0 "$sampler"
+          kill -0 "$heap_sampler"
+          curl -fsS 'http://127.0.0.1:17070/api/v1/files?limit=1' | python3 -c 'import json,sys; assert json.load(sys.stdin)==[]'
+          test "$(wc -l <rest-sustained-results/process.csv)" -gt 100
+          test "$(wc -l <rest-sustained-results/heap-gc.txt)" -gt 100
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rest-sustained
+          path: rest-sustained-results/

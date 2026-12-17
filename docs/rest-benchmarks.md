@@ -112,3 +112,21 @@ shortfall or unexpected 503 fails the gate rather than silently counting it
 as rate limiting. No retry is performed within the offered workload.
 The paced correctness smokes passed at 1070802 (filesystem #7, CAS #6,
 CAS-S3 #2). The overload gate is new and requires CI verification.
+
+## Sustained local CAS profile
+
+The opt-in REST sustained local CAS workflow uses four workers, 600 lifecycles
+per worker, 1 MiB synthetic payloads and 50% duplicate selection, with 100 ms
+pacing before each of six measured requests. This implies at least six minutes
+of per-worker request pacing, 2400 lifecycles and 14400 timed requests, plus
+seed setup/teardown. This is a fixed-work correctness and resource observation
+profile, not maximum throughput. A fixed 512 MiB server heap, JVM GC log,
+1-second jstat heap/GC samples and Linux process CPU/RSS/thread/I/O samples
+are retained with per-operation latency summaries and host information.
+CPU and I/O counters are cumulative; process I/O excludes PostgreSQL and S3
+and is not physical device throughput. Sampling overhead and shared runner
+variability apply. No leak or capacity claim follows from a single short run.
+Workflow must be manually dispatched and is not required on each push.
+Overload #7 passed at d7460a2: 999 accepted, 1002 limited, no unexpected or
+dropped iterations, five recovery reads. The arrival scheduler delivered 2001
+requests rather than the nominal 2000. All REST smoke profiles passed.
