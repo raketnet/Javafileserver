@@ -1,7 +1,8 @@
 import http from 'k6/http';
 import { check, fail } from 'k6';
 import crypto from 'k6/crypto';
-import { Counter } from 'k6/metrics';
+import { Counter, Trend } from 'k6/metrics';
+import { sleep } from 'k6';
 
 const base = __ENV.BASE_URL || 'http://127.0.0.1:7070';
 if (!/^http:\/\/127\.0\.0\.1:[0-9]+$/.test(base)) {
@@ -20,6 +21,18 @@ if (![0,50,100].includes(duplicatePercent) || (duplicatePercent === 50 && iterat
     throw new Error('Use 0, 50 or 100 percent duplicates; 50 requires even iterations');
 }
 const completed = new Counter('completed_lifecycles');
+const pace = Number(__ENV.REQUEST_PACE_SECONDS || 0);
+if (!Number.isFinite(pace) || pace < 0 || pace > 10) throw new Error('Invalid request pacing');
+const operations = {};
+for (const name of ['upload','metadata','download','list','delete','deleted_metadata']) {
+    operations[name] = new Trend(name + '_duration', true);
+}
+function measured(name, request) {
+    if (pace > 0) sleep(pace);
+    const response = request();
+    operations[name].add(response.timings.duration);
+    return response;
+}
 export const options = {
     scenarios: { lifecycle: { executor: 'per-vu-iterations', vus, iterations,
         maxDuration: '20m' } },
@@ -38,7 +51,7 @@ function params(name, type='text') {
     return { headers, tags: { name }, responseType: type, redirects: 0, timeout: '60s' };
 }
 function requireCheck(response, name, predicate) {
-    if (!check(response, { [name]: predicate })) fail(name);
+    if (!check(response, { [name]: predicate })) fail(name + ': HTTP ' + response.status + ', error_code=' + (response.error_code || 0));
 }
 
 function fixture(duplicate) {
@@ -74,7 +87,7 @@ export default function () {
     const digest = crypto.sha256(data, 'hex');
     let id;
     try {
-        const upload = http.post(api, { file: http.file(data, 'fixture.bin', 'application/octet-stream') }, params('upload'));
+        const upload = measured('upload', () => http.post(api, { file: http.file(data, 'fixture.bin', 'application/octet-stream') }, params('upload')));
         requireCheck(upload, 'upload 201', r => r.status === 201);
         const record = upload.json();
         if (typeof record.id !== 'string' || !/^[0-9a-f-]{36}$/i.test(record.id)) fail('invalid file id');
@@ -82,23 +95,23 @@ export default function () {
         requireCheck(upload, 'upload metadata and location', r =>
             record.size === bytes && record.checksum === digest &&
             r.headers.Location === '/api/v1/files/' + id);
-        const metadata = http.get(api + '/' + id + '/metadata', params('metadata'));
+        const metadata = measured('metadata', () => http.get(api + '/' + id + '/metadata', params('metadata')));
         requireCheck(metadata, 'metadata matches', r => {
             if (r.status !== 200) return false;
             const m = r.json();
             return m.id === id && m.size === bytes && m.checksum === digest;
         });
-        const download = http.get(api + '/' + id, params('download', 'binary'));
+        const download = measured('download', () => http.get(api + '/' + id, params('download', 'binary')));
         requireCheck(download, 'download checksum matches', r =>
             r.status === 200 && r.body.byteLength === bytes && crypto.sha256(r.body,'hex') === digest);
-        const listing = http.get(api + '?limit=20&offset=0', params('list'));
+        const listing = measured('list', () => http.get(api + '?limit=20&offset=0', params('list')));
         requireCheck(listing, 'bounded list', r => r.status === 200 &&
             Array.isArray(r.json()) && r.json().length <= 20);
-        const deleted = http.del(api + '/' + id, null, params('delete'));
+        const deleted = measured('delete', () => http.del(api + '/' + id, null, params('delete')));
         requireCheck(deleted, 'delete 204', r => r.status === 204);
         id = undefined;
-        const missing = http.get(api + '/' + record.id + '/metadata',
-            { ...params('deleted_metadata'), responseCallback: http.expectedStatuses(404) });
+        const missing = measured('deleted_metadata', () => http.get(api + '/' + record.id + '/metadata',
+            { ...params('deleted_metadata'), responseCallback: http.expectedStatuses(404) }));
         requireCheck(missing, 'deleted file absent', r => r.status === 404);
         completed.add(1);
     } finally {

@@ -83,3 +83,19 @@ run against remote storage; remote object-level reclamation requires a
 separate probe. No WAN, cloud provider, TLS/JWKS or distributed ownership
 qualification is implied. Separate CI runners are not a controlled paired
 performance comparison. CAS JWT smoke #4 passed at 5a1af43.
+
+## Rate-aware correctness smoke and operation latency
+
+The secured HTTP layer applies a shared 100 requests/second admission gate
+with a burst of 200 requests. CI #5 at 14a684f failed two post-delete metadata
+checks after consecutive short JWT scenarios; rate exhaustion is a plausible
+cause, but the original failure output did not record status and cannot prove
+it. Secured correctness smokes now pace each of four workers by 60 ms before
+each measured request (nominal upper bound about 67 requests/s, excluding
+setup/teardown). The gate and all expected-status assertions remain unchanged.
+Failures now include HTTP status and k6 error code without response or token
+contents. Per-operation Trend metrics record HTTP duration excluding pacing;
+aggregate throughput includes pacing and must not be interpreted as maximum
+capacity or directly compared with unpaced development smoke. Separate overload
+qualification must measure 429 and recovery explicitly. Remote CAS-S3 smoke #1,
+filesystem #6 and full/parser #257 passed at 14a684f.
