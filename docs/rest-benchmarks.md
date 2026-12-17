@@ -126,7 +126,9 @@ are retained with per-operation latency summaries and host information.
 CPU and I/O counters are cumulative; process I/O excludes PostgreSQL and S3
 and is not physical device throughput. Sampling overhead and shared runner
 variability apply. No leak or capacity claim follows from a single short run.
-Workflow must be manually dispatched and is not required on each push.
+Workflow can be manually dispatched after registration on the default branch.
+Changes to the sustained workflow or sampler on the phase branch also trigger
+qualification; ordinary code pushes do not launch the long-running benchmark.
 Overload #7 passed at d7460a2: 999 accepted, 1002 limited, no unexpected or
 dropped iterations, five recovery reads. The arrival scheduler delivered 2001
 requests rather than the nominal 2000. All REST smoke profiles passed.

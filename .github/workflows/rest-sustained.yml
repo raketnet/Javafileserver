@@ -1,5 +1,10 @@
 name: REST sustained local CAS
 on:
+  push:
+    branches: [phase-9-performance-readiness]
+    paths:
+      - '.github/workflows/rest-sustained.yml'
+      - 'benchmarks/rest/sample-process.py'
   workflow_dispatch:
 permissions:
   contents: read
