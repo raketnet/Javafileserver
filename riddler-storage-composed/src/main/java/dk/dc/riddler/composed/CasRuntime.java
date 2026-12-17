@@ -8,6 +8,10 @@ import dk.dc.riddler.service.*;
 import dk.dc.riddler.service.processing.ProcessingScheduler;
 import dk.dc.riddler.spi.StorageConfiguration;
 import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.binder.jvm.JvmGcMetrics;
+import io.micrometer.core.instrument.binder.jvm.JvmMemoryMetrics;
+import io.micrometer.core.instrument.binder.jvm.JvmThreadMetrics;
+import io.micrometer.core.instrument.binder.system.ProcessorMetrics;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import io.micrometer.prometheusmetrics.*;
 import java.io.*;
@@ -37,21 +41,26 @@ final class CasRuntime {
         GarbageCollector reconciliation = null;
         CasMetrics metrics = null;
         MetricsEndpoint endpoint=null;
+        JvmGcMetrics gcMetrics=null;
         try {
             metrics = new CasMetrics(coordinator,registry);
             var instrumentation = metrics;
             collector = new GarbageCollector(n -> instrumentation.cleanup(n),interval,batch);
-            if(registry instanceof PrometheusMeterRegistry prometheus)
+            if(registry instanceof PrometheusMeterRegistry prometheus) {
+                gcMetrics=new JvmGcMetrics();
+                bindJvmMetrics(registry,gcMetrics);
                 endpoint=MetricsEndpoint.start(metricsPort,prometheus::scrape);
+            }
             if(opened.reconciliation()!=null) {
                 reconciliation=new GarbageCollector(ReconciliationMetrics.instrument(registry,opened.reconciliation()),opened.reconciliationInterval(),opened.reconciliationBatch());
                 reconciliation.start();
             }
             collector.start();
             if(opened.processing()!=null) opened.processing().start(new ProcessingMetrics(registry));
-            return new ManagedStorage(coordinator,collector,reconciliation,metrics,endpoint,opened.processing(),opened.tenant(),opened.jobs());
+            return new ManagedStorage(coordinator,collector,reconciliation,metrics,endpoint,gcMetrics,opened.processing(),opened.tenant(),opened.jobs());
         } catch (IOException | RuntimeException | Error failure) {
             close(endpoint,failure);
+            close(gcMetrics,failure);
             try { stopWorkers(opened.processing(),collector,reconciliation); }
             catch(IOException e) { failure.addSuppressed(e); throw failure; }
             close(coordinator,failure);
@@ -60,6 +69,13 @@ final class CasRuntime {
         }
     }
 
+
+    static void bindJvmMetrics(MeterRegistry registry, JvmGcMetrics gcMetrics) {
+        new JvmMemoryMetrics().bindTo(registry);
+        new JvmThreadMetrics().bindTo(registry);
+        new ProcessorMetrics().bindTo(registry);
+        gcMetrics.bindTo(registry);
+    }
 
     /** Attempt all stops even if one fails; never close shared resources on failure. */
     static void stopWorkers(AutoCloseable... workers) throws IOException {
@@ -79,7 +95,7 @@ final class CasRuntime {
         if(resource!=null) try { resource.close(); } catch(Exception e) { failure.addSuppressed(e); }
     }
 
-    private record ManagedStorage(DeduplicationCoordinator coordinator, GarbageCollector collector, GarbageCollector reconciliation, CasMetrics metrics, MetricsEndpoint endpoint, ProcessingScheduler processing, TenantId tenant, ProcessingJobRepository jobs)
+    private record ManagedStorage(DeduplicationCoordinator coordinator, GarbageCollector collector, GarbageCollector reconciliation, CasMetrics metrics, MetricsEndpoint endpoint, JvmGcMetrics gcMetrics, ProcessingScheduler processing, TenantId tenant, ProcessingJobRepository jobs)
             implements FileStorage, ProcessingReadPort, FilePageReader {
         @Override public List<ProcessingJob> listProcessing(TenantId requested,UUID id,int limit,int offset)throws IOException {
             if(!requested.equals(tenant)||jobs==null)return List.of();
@@ -98,7 +114,7 @@ final class CasRuntime {
         }
         @Override public InputStream open(UUID id) throws IOException { return metrics.download(id); }
         @Override public boolean delete(UUID id) throws IOException { return coordinator.delete(id); }
-        @Override public void close() throws IOException { if(endpoint!=null) endpoint.close(); stopWorkers(processing,collector,reconciliation); coordinator.drainAndClose(Duration.ofSeconds(30)); metrics.close(); }
+        @Override public void close() throws IOException { if(endpoint!=null) endpoint.close(); if(gcMetrics!=null) gcMetrics.close(); stopWorkers(processing,collector,reconciliation); coordinator.drainAndClose(Duration.ofSeconds(30)); metrics.close(); }
     }
 
 
