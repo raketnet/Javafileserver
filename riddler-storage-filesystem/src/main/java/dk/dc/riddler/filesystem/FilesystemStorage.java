@@ -76,6 +76,9 @@ public final class FilesystemStorage implements FileStorage  {
         var p=new Properties();
         try(var in=Files.newInputStream(meta(id))) {
             p.load(in);
+        } catch(NoSuchFileException e) {
+            // A concurrent deletion may remove metadata after the existence check.
+            return Optional.empty();
         }
         return Optional.of(new FileRecord(id,p.getProperty("name"),p.getProperty("type"),Long.parseLong(p.getProperty("size")),p.getProperty("checksum"),Instant.parse(p.getProperty("created"))));
     }
