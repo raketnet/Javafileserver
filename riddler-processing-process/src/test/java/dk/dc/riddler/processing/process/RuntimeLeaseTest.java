@@ -2,6 +2,9 @@ package dk.dc.riddler.processing.process;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import java.nio.file.Files;
+import java.nio.file.attribute.PosixFilePermissions;
+import org.junit.jupiter.api.BeforeEach;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -12,6 +15,25 @@ import static org.junit.jupiter.api.Assertions.*;
 @EnabledOnOs(OS.LINUX)
 class RuntimeLeaseTest {
     @TempDir Path directory;
+
+    @BeforeEach void privateDirectory()throws IOException{
+        Files.setPosixFilePermissions(directory,PosixFilePermissions.fromString("rwx------"));
+    }
+
+    @Test void rejectsSharedDirectory()throws Exception{
+        Files.setPosixFilePermissions(directory,PosixFilePermissions.fromString("rwxrwx---"));
+        assertThrows(IOException.class,()->RuntimeLease.acquire(directory));
+    }
+
+    @Test void rejectsSymlinkAndInsecureLockFile()throws Exception{
+        Path target=Files.createDirectory(directory.resolve("target"),
+                PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")));
+        Path alias=Files.createSymbolicLink(directory.resolve("alias"),target);
+        assertThrows(IOException.class,()->RuntimeLease.acquire(alias));
+        Files.createFile(target.resolve(".riddler-parser-runtime.lock"),
+                PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-r--r--")));
+        assertThrows(IOException.class,()->RuntimeLease.acquire(target));
+    }
 
     @Test void excludesSeparateJvmAndReleasesOnExit()throws Exception{
         String java=Path.of(System.getProperty("java.home"),"bin","java").toString();

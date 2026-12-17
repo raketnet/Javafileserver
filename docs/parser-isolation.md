@@ -25,7 +25,7 @@ flowchart TD
 
 The provider is discovered through ServiceLoader as `tika-podman`, accepts
 only IMAGE_ID (full sha256-prefixed local image ID) and WORK_DIRECTORY
-(absolute trusted directory), and shares one admission slot across workers.
+(canonical absolute directory owned by the service account, mode 0700), and shares one admission slot across workers.
 The existing MIME-only provider is unchanged. The parser image contains
 the standalone Java 21 parser with Tika, PDFBox and POI. TXT, PDF, DOCX,
 XLSX and PPTX are supported. RDP1 is a bounded binary frame carrying document
@@ -33,7 +33,8 @@ bytes and a strict UTF-8 JSON response. No document influences CLI arguments.
 
 ## Lifecycle and failure handling
 
-1. Acquire the cooperative OS file lock in WORK_DIRECTORY.
+1. Verify the canonical private WORK_DIRECTORY and its owner/mode (0700),
+   then acquire the cooperative OS file lock (regular file, owner-only 0600).
 2. Require Linux, rootless Podman and cgroups v2; reject registered residual
    parser containers.
 3. Create a named container with the fixed profile and immutable image ID.
@@ -97,9 +98,8 @@ it is not per-launch attestation.
 - Full Maven/parser CI #234 and Docker/rootless Podman effective policy
   qualification #6 passed at 1e26579.
 - Live ClamAV qualification #3 passed at 6e95a5b.
-- Subsequent lifecycle and lease changes require fresh CI. At 3997893,
-  CI #240 and container qualification #10 are pending.
-- Cross-JVM lease regression is implemented but not yet verified.
+- Full Maven/parser CI #241 passed at 8aa8ee2, including the cross-JVM lease regression.
+- Private directory and lock file validation require fresh CI; live container qualification is pending for these changes.
 
 Before production activation, qualify the exact target host and image, pin
 the base image digest, validate dedicated account/runtime configuration and
@@ -127,3 +127,7 @@ reference implementations, not production launchers. Their unit tests and
 manual qualification workflow do not establish complete OS containment.
 The systemd path is not the selected deployment route. The administrator-only
 qualification script must never be exposed to the production service account.
+
+The private directory checks reject symbolic aliases and group/other access.
+They assume trusted, non-replaceable ancestor directories and a dedicated
+service account; they are not protection against a malicious account owner.

@@ -5,6 +5,10 @@ import java.nio.ByteBuffer;
 import java.util.concurrent.TimeUnit;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.nio.file.Files;
+import java.nio.file.attribute.PosixFilePermissions;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.BeforeEach;
 import java.time.Duration;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
@@ -12,14 +16,20 @@ import static org.junit.jupiter.api.Assertions.*;
 
 @EnabledIfEnvironmentVariable(named="RIDDLER_PODMAN_IMAGE",matches="sha256:[a-f0-9]{64}")
 class PodmanLiveTest {
+    @TempDir Path directory;
+
+    @BeforeEach void privateDirectory()throws IOException{
+        Files.setPosixFilePermissions(directory,PosixFilePermissions.fromString("rwx------"));
+    }
+
     private PodmanProcessIsolation isolation(){
-        return new PodmanProcessIsolation(Path.of("/usr/bin/podman"),Path.of("/tmp"),
+        return new PodmanProcessIsolation(Path.of("/usr/bin/podman"),directory,
                 System.getenv("RIDDLER_PODMAN_IMAGE"),IsolationPolicy.parserDefaults());
     }
 
     @Test void activeContainerBlocksNewAdapter()throws Exception{
         var first=isolation();
-        var sandbox=first.start(first.workload(),Path.of("/tmp"),IsolationPolicy.parserDefaults());
+        var sandbox=first.start(first.workload(),directory,IsolationPolicy.parserDefaults());
         try{
             var process=sandbox.process();
             process.getOutputStream().write(new byte[]{0x52,0x44,0x50,0x31});
@@ -39,13 +49,13 @@ class PodmanLiveTest {
             }
             assertTrue(visible,"Original container never registered");
             var second=isolation();
-            assertThrows(IOException.class,()->second.start(second.workload(),Path.of("/tmp"),IsolationPolicy.parserDefaults()));
+            assertThrows(IOException.class,()->second.start(second.workload(),directory,IsolationPolicy.parserDefaults()));
         }finally{sandbox.terminate(Duration.ofSeconds(10));}
     }
 
     @Test void malformedRequestFailsAndSupervisorRemainsUsable()throws Exception{
         var isolation=isolation();
-        var supervisor=ProcessSupervisor.isolated(isolation.workload(),Path.of("/tmp"),
+        var supervisor=ProcessSupervisor.isolated(isolation.workload(),directory,
                 Duration.ofSeconds(45),26*1024*1024,64*1024,isolation,IsolationPolicy.parserDefaults());
         assertThrows(IOException.class,()->supervisor.execute(new byte[]{1,2,3}));
         byte[] text="Recovery after malformed request".getBytes(StandardCharsets.UTF_8);
@@ -57,7 +67,7 @@ class PodmanLiveTest {
 
     @Test void incompleteInputIsTerminatedByRuntime()throws Exception{
         var isolation=isolation();
-        var sandbox=isolation.start(isolation.workload(),Path.of("/tmp"),IsolationPolicy.parserDefaults());
+        var sandbox=isolation.start(isolation.workload(),directory,IsolationPolicy.parserDefaults());
         try{
             var process=sandbox.process();
             // A partial header leaves the parser blocked on stdin.
@@ -73,7 +83,6 @@ class PodmanLiveTest {
 
     @Test void exchangesRealParserProtocolAndRemovesContainer()throws Exception{
         var policy=IsolationPolicy.parserDefaults();
-        var directory=Path.of("/tmp");
         var isolation=new PodmanProcessIsolation(Path.of("/usr/bin/podman"),directory,
                 System.getenv("RIDDLER_PODMAN_IMAGE"),policy);
         var supervisor=ProcessSupervisor.isolated(isolation.workload(),directory,
