@@ -46,3 +46,15 @@ from five to fifty lifecycles per worker and payload size after an intermittent
 concurrent metadata deletion failure. The targeted fix and concurrency unit test
 are in 15dbd56; REST requalification is still required. Listing is weakly
 consistent under concurrent mutations, not a transactional snapshot.
+
+## Physical CAS correctness gate
+
+The local CAS workflow now checks three identical uploads map to one active
+catalog generation and verifies the actual blob bytes on disk. A distinct
+payload maps to another generation. Deletion of one reference must leave the
+shared generation readable by surviving references; deletion of the last
+reference must retire the generation and eventually remove its physical file
+and mark it CLEANED. This is a separate correctness probe, not a timed
+benchmark. Retired duplicate candidates may exist temporarily until GC runs.
+REST filesystem #3 and CAS #2 passed at 1256354, including 400 filesystem
+lifecycles after the concurrent metadata deletion fix.
