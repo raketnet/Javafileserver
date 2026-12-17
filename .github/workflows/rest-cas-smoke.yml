@@ -142,6 +142,7 @@ jobs:
               curl -fsS -H "Authorization: Bearer $JWT_TOKEN" "$base/api/v1/files?limit=1" | python3 -c 'import json,sys; assert json.load(sys.stdin)==[]'
             done
           done
+          BASE_URL="$base" k6 run --summary-export=rest-cas-results/jwt-overload.json benchmarks/rest/overload.js
           unset JWT_TOKEN
       - uses: actions/upload-artifact@v4
         if: always()

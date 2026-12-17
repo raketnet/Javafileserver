@@ -99,3 +99,16 @@ aggregate throughput includes pacing and must not be interpreted as maximum
 capacity or directly compared with unpaced development smoke. Separate overload
 qualification must measure 429 and recovery explicitly. Remote CAS-S3 smoke #1,
 filesystem #6 and full/parser #257 passed at 14a684f.
+
+## Secured admission overload gate
+
+The local secured CAS workflow additionally offers 250 read requests/second
+for eight seconds to an empty namespace with a fixed maximum of 16 load
+workers. It requires successful reads and explicit HTTP 429 responses with
+Retry-After: 1, no unexpected responses or dropped iterations, and five
+successful recovery reads after a three-second quiet period. This verifies
+admission and recovery, not maximum storage throughput. A load-generator
+shortfall or unexpected 503 fails the gate rather than silently counting it
+as rate limiting. No retry is performed within the offered workload.
+The paced correctness smokes passed at 1070802 (filesystem #7, CAS #6,
+CAS-S3 #2). The overload gate is new and requires CI verification.
