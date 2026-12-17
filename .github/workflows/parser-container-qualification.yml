@@ -6,6 +6,7 @@ on:
       - 'riddler-parser-runtime/**'
       - 'riddler-processing-process/**'
       - 'scripts/smoke-test-parser.py'
+      - 'scripts/qualify-parser-container.sh'
       - '.github/workflows/parser-container-qualification.yml'
   workflow_dispatch:
 permissions:
@@ -25,6 +26,8 @@ jobs:
         run: mvn -B -pl riddler-parser-runtime -am clean verify
       - name: Build qualification image
         run: docker build -t riddler-parser:qualification riddler-parser-runtime
+      - name: Verify effective Docker policy
+        run: bash scripts/qualify-parser-container.sh docker
       - name: Exercise all formats in isolated containers
         run: python3 scripts/smoke-test-parser.py --container docker
   rootless-podman:
@@ -46,6 +49,8 @@ jobs:
         run: |
           mvn -B -pl riddler-parser-runtime -am clean verify
           podman build -t riddler-parser:qualification riddler-parser-runtime
+      - name: Verify effective rootless Podman policy
+        run: bash scripts/qualify-parser-container.sh podman
       - name: Qualify formats and Java launcher
         run: |
           python3 scripts/smoke-test-parser.py --container podman

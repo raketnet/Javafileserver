@@ -177,3 +177,15 @@ malformed input recovery, timeout and registered residual-container rejection.
 Production activation remains blocked on effective kernel resource verification,
 startup/cleanup race review and target-host deployment validation. No claim
 of a complete security boundary. ClamAV qualification is tracked separately.
+
+## Effective policy qualification probe
+
+Both container CI jobs now run a trusted shell probe from the built parser
+image with the same resource and privilege flags. It checks kernel cgroup v2
+memory, swap, CPU and task limits, effective UID/GID, capability mask,
+no-new-privileges, loopback-only interfaces, read-only root mount and the
+32 MiB tmpfs mount options. It verifies removal of the probe container.
+This is a CI-host configuration check, not per-launch attestation of the
+Java adapter, a workload stress test or a proof of descendant termination.
+The probe overrides the image entrypoint only for qualification. Results
+pending; production activation remains blocked.
