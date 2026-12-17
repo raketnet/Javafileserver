@@ -153,6 +153,41 @@ class PostgresSharedContentRepositoryTest {
         }
     }
 
+    @Test void visibleCursorPagesPreserveOrderingAndTenantIsolation() throws Exception {
+        var time=Instant.parse("2026-01-01T00:00:00Z");
+        try(var r=repo()) {
+            for(int i=1;i<=7;i++) {
+                var u=new CandidateUpload(tenant,UUID.randomUUID(),new UUID(i==6?Long.MIN_VALUE:0,i),
+                        BlobId.random(),"test","text/plain",time.plusSeconds(i==7?1:0));
+                r.reserve(u);
+                var d=new BlobDescriptor(u.candidateId(),3,String.format("%064x",i));
+                assertInstanceOf(PublicationResult.Published.class,r.publishNew(tenant,u.operationId(),d));
+            }
+            var foreign=upload(new TenantId(UUID.randomUUID()));
+            r.reserve(foreign);r.publishNew(foreign.tenant(),foreign.operationId(),descriptor(foreign));
+            var expected=r.list(tenant,20,0);
+            assertEquals(7,expected.size());
+            var page=r.listAfter(tenant,null,2);
+            assertEquals(expected.subList(0,2),page);
+            var last=page.getLast().toFileRecord();
+            var cursor=new FileCursor(last.createdAt(),last.id());
+            assertTrue(r.detach(tenant,last.id()));
+            var actual=new java.util.ArrayList<SharedFileMetadata>();
+            while(true) {
+                page=r.listAfter(tenant,cursor,2);
+                if(page.isEmpty())break;
+                actual.addAll(page);
+                last=page.getLast().toFileRecord();
+                cursor=new FileCursor(last.createdAt(),last.id());
+                assertTrue(actual.size()<=7);
+            }
+            assertEquals(expected.subList(2,7),actual);
+            assertTrue(r.listAfter(new TenantId(UUID.randomUUID()),null,2).isEmpty());
+            assertThrows(IllegalArgumentException.class,()->r.listAfter(tenant,null,0));
+            assertThrows(IllegalArgumentException.class,()->r.listAfter(tenant,null,10001));
+        }
+    }
+
     @Test void reservationRollbackAndConditionalAbandon() throws Exception {
         var a=upload(tenant);
         try(var r=repo()) {

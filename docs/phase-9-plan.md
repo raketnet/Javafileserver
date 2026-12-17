@@ -115,3 +115,17 @@ inside a timestamp group to exercise the UUID tie-breaker. Exact ordered page
 identity must still match OFFSET. New fixture distribution differs from the
 previous unique-timestamp dataset, so compare variants within each run.
 No runtime interface or public API change until the expanded qualification.
+
+## Repository cursor capability
+
+Run 50023414086 at 8c9af02 passed all 63 plans including timestamp ties.
+Median deep OFFSET / bounded cursor execution in ms: 10k 9.008/0.094,
+100k 79.465/0.166, 1M 808.616/0.247. At 1M the cursor plan reported 285
+shared hits and zero shared reads, versus tens of thousands of shared reads
+for OFFSET. Known cursor only; not end-to-end latency. Full/parser #265 passed.
+Introduce FileCursor and optional SharedFilePageReader in core; PostgreSQL
+implements the measured predicate using bound parameters and existing indexes.
+Existing SharedContentRepository and OFFSET callers are unchanged. Tests cover
+same timestamps, PostgreSQL UUID ordering, deleted cursor, tenant isolation,
+limits and end-of-list. This is repository-level only; service/REST capability,
+wire cursor encoding and public contract remain open. No schema migration.
