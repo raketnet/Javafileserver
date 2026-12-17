@@ -14,7 +14,7 @@ import java.util.*;
  * exclusively; publication, retirement and stream acquisition are serialized.
  * Physical stream reads occur outside the monitor.
  */
-public final class DeduplicationCoordinator implements FileStorage {
+public final class DeduplicationCoordinator implements FileStorage, FilePageReader {
     private final TenantId tenant;
     private final SharedContentRepository repository;
     private final BlobStore blobs;
@@ -131,6 +131,17 @@ public final class DeduplicationCoordinator implements FileStorage {
     @Override public synchronized Optional<FileRecord> find(UUID id) throws IOException {
         ensureOpen();
         return repository.find(tenant, id).map(SharedFileMetadata::toFileRecord);
+    }
+
+    @Override public boolean supportsFilePages() {
+        return repository instanceof SharedFilePageReader;
+    }
+
+    @Override public synchronized List<FileRecord> listAfter(FileCursor after,int limit) throws IOException {
+        ensureOpen();
+        if(!(repository instanceof SharedFilePageReader reader))
+            throw new UnsupportedOperationException("Cursor pagination unavailable");
+        return reader.listAfter(tenant,after,limit).stream().map(SharedFileMetadata::toFileRecord).toList();
     }
 
     @Override public synchronized List<FileRecord> list(int limit, int offset) throws IOException {

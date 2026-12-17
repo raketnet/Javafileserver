@@ -35,6 +35,13 @@ public final class SecuredFileService {
         return delegate.list(limit,offset);
     }
 
+    public boolean supportsFilePages() { return delegate.supportsFilePages(); }
+
+    public List<FileRecord> listAfter(SecurityContext identity,dk.dc.riddler.core.cas.FileCursor after,int limit) throws IOException {
+        policy.require(identity,Permission.READ);
+        return delegate.listAfter(after,limit);
+    }
+
     public DownloadHandle download(SecurityContext identity,UUID id) throws IOException {
         policy.require(identity,Permission.READ);
         return delegate.download(id);

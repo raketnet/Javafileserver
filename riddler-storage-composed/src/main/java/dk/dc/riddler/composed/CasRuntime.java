@@ -80,7 +80,7 @@ final class CasRuntime {
     }
 
     private record ManagedStorage(DeduplicationCoordinator coordinator, GarbageCollector collector, GarbageCollector reconciliation, CasMetrics metrics, MetricsEndpoint endpoint, ProcessingScheduler processing, TenantId tenant, ProcessingJobRepository jobs)
-            implements FileStorage, ProcessingReadPort {
+            implements FileStorage, ProcessingReadPort, FilePageReader {
         @Override public List<ProcessingJob> listProcessing(TenantId requested,UUID id,int limit,int offset)throws IOException {
             if(!requested.equals(tenant)||jobs==null)return List.of();
             return jobs.list(tenant,id,limit,offset);
@@ -92,6 +92,10 @@ final class CasRuntime {
         @Override public FileRecord save(String n,String t,InputStream in) throws IOException { return metrics.upload(n,t,in); }
         @Override public Optional<FileRecord> find(UUID id) throws IOException { return coordinator.find(id); }
         @Override public List<FileRecord> list(int limit,int offset) throws IOException { return coordinator.list(limit,offset); }
+        @Override public boolean supportsFilePages() { return coordinator.supportsFilePages(); }
+        @Override public List<FileRecord> listAfter(dk.dc.riddler.core.cas.FileCursor after,int limit) throws IOException {
+            return coordinator.listAfter(after,limit);
+        }
         @Override public InputStream open(UUID id) throws IOException { return metrics.download(id); }
         @Override public boolean delete(UUID id) throws IOException { return coordinator.delete(id); }
         @Override public void close() throws IOException { if(endpoint!=null) endpoint.close(); stopWorkers(processing,collector,reconciliation); coordinator.drainAndClose(Duration.ofSeconds(30)); metrics.close(); }

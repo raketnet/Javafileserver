@@ -129,3 +129,10 @@ Existing SharedContentRepository and OFFSET callers are unchanged. Tests cover
 same timestamps, PostgreSQL UUID ordering, deleted cursor, tenant isolation,
 limits and end-of-list. This is repository-level only; service/REST capability,
 wire cursor encoding and public contract remain open. No schema migration.
+
+Full/parser #266, REST local CAS #9, CAS-S3 #5, filesystem #10 and JMH
+smoke #4 passed at eb6136a. The storage-facing FilePageReader capability
+is now forwarded by the coordinator, managed runtime and service, preserving
+ownership checks and the secured service READ permission. Non-capable storage
+is explicitly unsupported; no OFFSET fallback. Public REST endpoint and
+service-specific tests remain the next qualification step.
