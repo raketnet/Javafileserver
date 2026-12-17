@@ -17,7 +17,7 @@ class PodmanLiveTest {
                 System.getenv("RIDDLER_PODMAN_IMAGE"),IsolationPolicy.parserDefaults());
     }
 
-    @Test void residualContainerBlocksNewAdapter()throws Exception{
+    @Test void activeContainerBlocksNewAdapter()throws Exception{
         var first=isolation();
         var sandbox=first.start(first.workload(),Path.of("/tmp"),IsolationPolicy.parserDefaults());
         try{

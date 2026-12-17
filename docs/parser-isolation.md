@@ -215,3 +215,16 @@ Use the distribution-standard /etc/clamav/clamd.conf on the disposable CI
 runner, verify readability as the service user, and fail readiness promptly
 if the service exits. This addresses a possible path/access policy mismatch;
 precise underlying cause and live scanner qualification remain unverified.
+
+## Cooperative runtime ownership
+
+The adapter acquires a nonblocking OS file lock in WORK_DIRECTORY before
+runtime inspection or creation, and releases it only after successful
+container removal verification. Failed startup retains the lease conservatively;
+failed cleanup retains the active sandbox. Operators must use the same private,
+local, administrator-controlled directory for every JVM sharing a Podman account.
+Never delete/replace the lock file. This is cooperative exclusion, not protection
+against arbitrary external Podman commands, differing directories, or JVM/host
+crashes; residual inspection and administrator recovery remain necessary.
+Unit tests cover contention and release within one JVM; cross-JVM validation
+and latest container CI remain pending. Production activation stays disabled.

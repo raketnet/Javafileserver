@@ -46,6 +46,22 @@ public final class PodmanProcessIsolation implements ProcessIsolation {
         if(!"Linux".equals(System.getProperty("os.name"))||!workload().equals(command)
                 ||!directory.equals(work)||!policy.equals(requested))
             throw new IOException("Unapproved container workload");
+        RuntimeLease lease=RuntimeLease.acquire(directory);
+        try{
+            return startOwned(lease);
+        }catch(IOException|RuntimeException|Error failure){
+            // Deliberately retain ownership on unverified startup: restart and
+            // administrator inspection are required before reusing this runtime.
+            failedLease=lease;
+            throw failure;
+        }
+    }
+
+    // Retains the channel for the lifetime of the fenced adapter.
+    private RuntimeLease failedLease;
+    private Sandbox activeSandbox;
+
+    private ProcessSandbox startOwned(RuntimeLease lease)throws IOException{
         // Verify local runtime mode before accepting any document bytes.
         // This is a prerequisite check, not full effective-policy attestation.
         String mode=runner.query(List.of(executable.toString(),"info","--format",
@@ -63,7 +79,8 @@ public final class PodmanProcessIsolation implements ProcessIsolation {
             if(!registered.equals(id+" created")&&!registered.equals(id+" configured"))
                 throw new IOException("Container registration not verified");
             Process transport=runner.start(List.of(executable.toString(),"start","--attach","--interactive",id));
-            return new Sandbox(name,transport);
+            activeSandbox=new Sandbox(name,transport,lease);
+            return activeSandbox;
         }catch(IOException|RuntimeException|Error failure){
             // Cleanup by generated name even when create did not return an ID.
             boolean interrupted=Thread.interrupted();
@@ -77,8 +94,9 @@ public final class PodmanProcessIsolation implements ProcessIsolation {
     private final class Sandbox implements ProcessSandbox {
         private final String name;
         private final Process transport;
+        private final RuntimeLease lease;
         private boolean removed;
-        Sandbox(String name,Process transport){this.name=name;this.transport=transport;}
+        Sandbox(String name,Process transport,RuntimeLease lease){this.name=name;this.transport=transport;this.lease=lease;}
         public Process process(){return transport;}
 
         @Override public synchronized void terminate(Duration budget)throws IOException{
@@ -95,7 +113,9 @@ public final class PodmanProcessIsolation implements ProcessIsolation {
                 throw new InterruptedIOException("Container cleanup interrupted");
             }
             remove(name,deadline);
+            lease.close();
             removed=true;
+            activeSandbox=null;
         }
     }
 
