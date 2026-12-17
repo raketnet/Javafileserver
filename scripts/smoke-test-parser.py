@@ -13,6 +13,7 @@ import time
 import csv
 import random
 import math
+import concurrent.futures
 
 root = pathlib.Path(__file__).resolve().parents[1]
 jar = root / "riddler-parser-runtime/target/riddler-parser-runtime-3.0.0-SNAPSHOT-standalone.jar"
@@ -22,7 +23,10 @@ mode = parser.add_mutually_exclusive_group()
 mode.add_argument("--container", choices=["podman", "docker"], help="Local container qualification")
 mode.add_argument("--systemd", action="store_true", help="Administrator-only disposable Linux qualification")
 parser.add_argument('--benchmark', type=pathlib.Path, help='Write repeated synthetic extraction timings to CSV')
+parser.add_argument('--concurrency-benchmark', type=pathlib.Path, help='Measure concurrent isolated extraction batches')
 args = parser.parse_args()
+if args.concurrency_benchmark and not args.container:
+    parser.error('Concurrent benchmark requires local container isolation')
 if args.benchmark and args.systemd:
     parser.error('Benchmark supports standalone and local container modes only')
 if args.container:
@@ -168,4 +172,41 @@ with tempfile.TemporaryDirectory(prefix="riddler-parser-", dir="/var/lib" if arg
             writer.writerow(["profile", "trial", "format", "input_bytes", "sample", "elapsed_ns"])
             writer.writerows(rows)
         assert len(rows) == 150
+    if args.concurrency_benchmark:
+        cases = [("text", b"Hello world\n", "text/plain", "Hello world"),
+                 ("pdf", sample_pdf(), "application/pdf", "Riddler PDF smoke test")]
+        for filename, mime, expected in office_formats:
+            cases.append((filename, (fixtures / filename).read_bytes(),
+                          "application/vnd.openxmlformats-officedocument." + mime, expected))
+        rows = []
+        def measured(item):
+            name, data, mime, expected = item
+            start = time.perf_counter_ns()
+            response = extract(data)
+            elapsed = time.perf_counter_ns() - start
+            assert response["detectedMimeType"] == mime
+            assert expected in response["text"] and not response["truncated"]
+            return name, elapsed
+        for trial in range(1, 3):
+            levels = [1, 2, 4, 8]
+            random.Random(42 + trial).shuffle(levels)
+            for workers in levels:
+                workload = cases * 8
+                random.Random(100 + trial).shuffle(workload)
+                with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
+                    start = time.perf_counter_ns()
+                    results = list(pool.map(measured, workload))
+                    wall = time.perf_counter_ns() - start
+                samples = sorted(elapsed for _, elapsed in results)
+                print(f"PARSER_CONCURRENT,{trial},{workers},{len(results)},"
+                      f"{len(results)*1e9/wall:.3f},{samples[19]/1e6:.3f},"
+                      f"{samples[37]/1e6:.3f},{samples[-1]/1e6:.3f}", flush=True)
+                for index, (name, elapsed) in enumerate(results):
+                    rows.append((trial, workers, index, name, elapsed, wall))
+        assert len(rows) == 320
+        args.concurrency_benchmark.parent.mkdir(parents=True, exist_ok=True)
+        with args.concurrency_benchmark.open("w", newline="") as output:
+            writer = csv.writer(output)
+            writer.writerow(["trial", "workers", "sample", "format", "service_ns", "batch_wall_ns"])
+            writer.writerows(rows)
 print("Standalone parser smoke test passed")

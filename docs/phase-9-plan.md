@@ -377,3 +377,17 @@ in the standalone benchmark; production activation remains prohibited.
 Whole-path buffer A/B passed all 800 uploads. Keep the existing 8 KiB
 buffer, see phase-9-storage-results.md. Close exploratory 9.5; target-host
 qualification remains open. Continue 9.6 parser process measurements.
+
+Parser baseline run 50116582506 at 99711fc passed all 300 exchanges.
+Median trial P50 ms standalone / restricted Docker: TXT 248.574/566.710,
+PDF 458.032/1032.575, DOCX 533.212/1188.447, XLSX 587.357/1258.998,
+PPTX 645.566/1421.563. A Log4j missing-provider warning appeared during
+build; extraction validation passed. Do not equate profile difference with
+pure container startup cost. Preserve isolation.
+
+Next benchmark two shuffled trials of 1/2/4/8 concurrent Docker invocations,
+40 balanced synthetic documents per level (320 total). Measure batch
+throughput and service time including removal; service time excludes
+executor queue wait, while batch wall time includes it. Verify every output
+and no leftover named containers. This is a test harness, not production
+worker scheduling or overload qualification; memory sampling remains open.
