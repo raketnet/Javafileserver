@@ -15,6 +15,10 @@ if (![4096,1048576,10485760,26214400].includes(bytes) ||
     !Number.isInteger(iterations) || iterations < 1 || iterations > 10000) {
     throw new Error('Invalid bounded benchmark configuration');
 }
+const duplicatePercent = Number(__ENV.DUPLICATE_PERCENT || 0);
+if (![0,50,100].includes(duplicatePercent) || (duplicatePercent === 50 && iterations % 2 !== 0)) {
+    throw new Error('Use 0, 50 or 100 percent duplicates; 50 requires even iterations');
+}
 const completed = new Counter('completed_lifecycles');
 export const options = {
     scenarios: { lifecycle: { executor: 'per-vu-iterations', vus, iterations,
@@ -37,17 +41,40 @@ function requireCheck(response, name, predicate) {
     if (!check(response, { [name]: predicate })) fail(name);
 }
 
-export default function () {
-    // Deterministic synthetic bytes; distinct VU/iteration headers for unique uploads.
+function fixture(duplicate) {
     const data = new Uint8Array(bytes);
     for (let i=0; i<bytes; i++) data[i] = (i * 31 + 17) & 255;
     const view = new DataView(data.buffer);
-    view.setUint32(0, __VU);
-    view.setUint32(4, __ITER);
-    const digest = crypto.sha256(data.buffer, 'hex');
+    view.setUint32(0, duplicate ? 0 : __VU);
+    view.setUint32(4, duplicate ? 0 : __ITER);
+    return data.buffer;
+}
+
+export function setup() {
+    if (duplicatePercent === 0) return {};
+    // Hold a reference throughout the workload so GC cannot remove the shared content.
+    const content = fixture(true);
+    const response = http.post(api, { file: http.file(content, 'seed.bin', 'application/octet-stream') }, params('seed'));
+    requireCheck(response, 'seed created', r => r.status === 201);
+    const record = response.json();
+    if (typeof record.id !== 'string' || !/^[0-9a-f-]{36}$/i.test(record.id)) fail('invalid seed id');
+    return { seed: record.id };
+}
+
+export function teardown(state) {
+    if (state.seed) {
+        const response = http.del(api + '/' + state.seed, null, params('seed_delete'));
+        requireCheck(response, 'seed deleted', r => r.status === 204);
+    }
+}
+
+export default function () {
+    const duplicate = duplicatePercent === 100 || (duplicatePercent === 50 && __ITER % 2 === 0);
+    const data = fixture(duplicate);
+    const digest = crypto.sha256(data, 'hex');
     let id;
     try {
-        const upload = http.post(api, { file: http.file(data.buffer, 'fixture.bin', 'application/octet-stream') }, params('upload'));
+        const upload = http.post(api, { file: http.file(data, 'fixture.bin', 'application/octet-stream') }, params('upload'));
         requireCheck(upload, 'upload 201', r => r.status === 201);
         const record = upload.json();
         if (typeof record.id !== 'string' || !/^[0-9a-f-]{36}$/i.test(record.id)) fail('invalid file id');

@@ -1,0 +1,78 @@
+name: REST CAS benchmark smoke
+on:
+  push:
+    branches: [phase-9-performance-readiness]
+    paths:
+      - 'benchmarks/rest/**'
+      - '.github/workflows/rest-cas-smoke.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  cas:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: riddler
+          POSTGRES_USER: riddler
+          POSTGRES_PASSWORD: local-dev-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U riddler -d riddler"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - uses: grafana/setup-k6-action@v1
+        with:
+          k6-version: '0.57.0'
+      - run: mvn -B -pl riddler-server -am clean package -DskipTests
+      - name: Run disposable CAS workloads
+        shell: bash
+        env:
+          DB_URL: jdbc:postgresql://127.0.0.1:5432/riddler
+          DB_USER: riddler
+          DB_PASSWORD: local-dev-only
+          STORAGE_TYPE: cas
+          SECURITY_MODE: development
+          CAS_SINGLE_HOST: 'true'
+          CAS_TENANT_ID: 11111111-1111-4111-8111-111111111111
+          PORT: '17070'
+        run: |
+          set -euo pipefail
+          mkdir -p rest-cas-results
+          export STORAGE_PATH=$(mktemp -d)
+          pid=
+          trap 'if [[ -n "$pid" ]]; then kill "$pid" 2>/dev/null || true; wait "$pid" || true; fi; rm -rf "$STORAGE_PATH"' EXIT
+          JAR=riddler-server/target/riddler-server-3.0.0-SNAPSHOT.jar
+          java -cp "$JAR" dk.dc.riddler.composed.CasStorageProvider initialize
+          java -jar "$JAR" >rest-cas-results/server.log 2>&1 &
+          pid=$!
+          for i in $(seq 1 60); do
+            kill -0 "$pid"
+            if curl -fsS http://127.0.0.1:17070/health/ready >/dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:17070/health/ready
+          for size in 4096 1048576; do
+            for duplicates in 0 50 100; do
+              BASE_URL=http://127.0.0.1:17070 FILE_BYTES="$size" VUS=4 ITERATIONS=4 DUPLICATE_PERCENT="$duplicates" \
+                k6 run --summary-export="rest-cas-results/size-$size-duplicates-$duplicates.json" benchmarks/rest/lifecycle.js
+              curl -fsS 'http://127.0.0.1:17070/api/v1/files?limit=1' | python3 -c 'import json,sys; assert json.load(sys.stdin)==[]'
+            done
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rest-cas-smoke
+          path: rest-cas-results/

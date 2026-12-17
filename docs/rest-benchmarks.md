@@ -22,3 +22,17 @@ CAS-S3 provisioning, tenant isolation tests, duplicate workloads, resource
 sampling and sustained-load scenarios remain separate work. Do not expose
 development mode or use production credentials. This is a closed-loop
 correctness smoke, not an open-loop capacity or SLA measurement.
+
+## CAS duplicate workloads
+
+DUPLICATE_PERCENT accepts 0, 50 or 100. At 50 percent use an even iteration
+count per worker. Setup holds one logical seed reference until teardown, so
+repeated content remains eligible for deduplication even when other logical
+references are deleted. Percentages describe payload selection, not measured
+physical deduplication ratios. Unique fixtures use VU and iteration identifiers;
+use a fresh namespace when comparing independent runs. The CAS smoke workflow
+provisions disposable PostgreSQL 17 and local blob storage, runs six scenarios
+and checks no logical references remain after each. It uses development mode;
+JWT and CAS-S3 qualification remain open. Existing SignedCasHttpTest verifies
+JWT authorization separately, not performance. Physical deduplication and GC
+metrics still require separate verification.
