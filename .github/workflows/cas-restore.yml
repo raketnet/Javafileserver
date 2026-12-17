@@ -1,0 +1,54 @@
+name: Phase 9 CAS restore
+on:
+  push:
+    branches: [phase-9-performance-readiness, master]
+    paths:
+      - 'benchmarks/rest/verify-cas-restore.py'
+      - 'benchmarks/rest/verify-cas-dedup.py'
+      - '.github/workflows/cas-restore.yml'
+      - 'riddler-storage-*/**'
+      - 'riddler-server/**'
+      - 'riddler-core/**'
+      - 'riddler-service/**'
+      - 'riddler-spi/**'
+      - 'pom.xml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  restore:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: riddler
+          POSTGRES_USER: riddler
+          POSTGRES_PASSWORD: local-dev-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U riddler -d riddler"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Verify PostgreSQL client
+        run: pg_dump --version
+      - run: mvn -B -pl riddler-server -am clean package -DskipTests
+      - name: Offline backup and restore
+        env:
+          DB_URL: jdbc:postgresql://127.0.0.1:5432/riddler
+        run: python3 benchmarks/rest/verify-cas-restore.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cas-restore-results
+          path: restore-results/
