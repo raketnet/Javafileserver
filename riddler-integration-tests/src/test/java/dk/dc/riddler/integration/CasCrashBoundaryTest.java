@@ -58,6 +58,18 @@ class CasCrashBoundaryTest {
         remote("beforeCompleteCleanup", false, true);
     }
 
+    @Test void remoteReservationBeforeWritingBlob() throws Exception {
+        remote("afterReserve", false, false);
+    }
+
+    @Test void remoteBeforeDuplicateAttachment() throws Exception {
+        remote("beforeAttach", false, false);
+    }
+
+    @Test void remoteAfterDuplicateAttachmentBeforeAcknowledgement() throws Exception {
+        remote("afterAttach", true, true);
+    }
+
     private void remote(String boundary, boolean committed, boolean cleanup) throws Exception {
         try (var weed = new org.testcontainers.containers.GenericContainer<>(
                 org.testcontainers.utility.DockerImageName.parse("chrislusf/seaweedfs:4.57"))
