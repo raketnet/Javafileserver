@@ -56,3 +56,18 @@ The opt-in riddler-benchmarks module measures RDP1 encoding/decoding,
 response JSON and SHA-256 digest reuse. See [benchmark guide](benchmarks.md).
 A forked CI smoke run checks the executable harness; measured baselines and
 remaining architecture debt review are still open.
+
+## 9.4 PostgreSQL baseline
+
+The catalog baseline provisions fresh PostgreSQL 17 databases using actual
+Flyway migrations, then inserts deterministic synthetic published receipts
+with 50% live references and 50% cleaned historical generations at 10k and
+100k total operations. SQL-only fixtures deliberately contain no physical
+blobs and must never be opened by a runtime coordinator. Three successive
+EXPLAIN ANALYZE BUFFERS SETTINGS runs record metadata lookup, first and deep
+OFFSET list pages, active-content lookup and cleaned-generation pagination,
+plus table/index size and host context. The first run is not guaranteed cold
+because fixture insertion and VACUUM warm caches. Literal SQL is not identical
+to JDBC prepared-plan behavior. This baseline does not measure transaction
+contention or pool acquisition; those require a separate concurrent harness.
+No index, query or production schema changes before measurements.
