@@ -26,7 +26,7 @@ for path in sorted(root.glob("plans-*-*.txt")):
         rows.append([size, repetition, name, report["Planning Time"],
                      report["Execution Time"], node["Actual Rows"],
                      node.get("Shared Hit Blocks", 0), node.get("Shared Read Blocks", 0)])
-assert len(rows) == 30, f"Expected 30 measured plans, got {len(rows)}"
+assert len(rows) == 42, f"Expected 42 measured plans, got {len(rows)}"
 with (root / "summary.csv").open("w", newline="") as output:
     writer = csv.writer(output)
     writer.writerow(["catalog_operations", "repetition", "query", "planning_ms",

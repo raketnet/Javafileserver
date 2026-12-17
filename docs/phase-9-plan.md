@@ -77,3 +77,26 @@ plans and a validated 30-row CSV summary, with execution/planning time,
 returned rows and shared buffer hits/reads, also printed to CI logs.
 Raw plans remain the primary evidence; no optimization is justified until
 actual measured plans and timings have been inspected.
+
+## Measured pagination baseline and candidate
+
+Run 50014531182 at 90b5c95 passed; median execution time in ms (three runs):
+
+| Query | 10k operations | 100k operations |
+|---|---:|---:|
+| Metadata | 0.126 | 0.136 |
+| First page | 0.288 | 0.571 |
+| Deep OFFSET | 10.007 | 86.452 |
+| Active lookup | 0.034 | 0.046 |
+| Cleaned page | 0.027 | 0.037 |
+
+Deep offsets were 4900 and 49900; root shared hits increased from 448 to
+4975. No shared reads were reported. Sustained run 50013486701 also passed;
+resource results remain to be analyzed. Full/parser #263 passed.
+The next baseline compares two keyset predicates using the existing ordering
+(created_at DESC, file_id ASC), including a redundant timestamp upper bound
+that may enable a better index range. Cursor selection occurs outside timing;
+exact ordered IDs must match the OFFSET page in the static fixture. The
+42-plan report preserves all original queries. No API or schema change yet.
+Equal-timestamp, concurrent mutation, cursor validation and public API contract
+require separate qualification before adoption.
