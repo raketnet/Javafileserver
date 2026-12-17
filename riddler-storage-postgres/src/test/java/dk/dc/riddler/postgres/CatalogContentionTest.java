@@ -19,7 +19,10 @@ class CatalogContentionTest {
     @Container final PostgreSQLContainer<?> db=new PostgreSQLContainer<>("postgres:17");
 
     @Test void measureConcurrentReservationsAndAbandons() throws Exception {
-        for(int workers:new int[]{1,4,10,20,40}) {
+        for(int trial=1;trial<=3;trial++) {
+        var levels=new ArrayList<>(List.of(1,4,10,20,40));
+        Collections.shuffle(levels,new Random(42L+trial));
+        for(int workers:levels) {
             var samples=new EnumMap<CasTelemetry.Stage,ConcurrentLinkedQueue<Long>>(CasTelemetry.Stage.class);
             for(var stage:CasTelemetry.Stage.values()) samples.put(stage,new ConcurrentLinkedQueue<>());
             var failures=new java.util.concurrent.atomic.AtomicInteger();
@@ -29,7 +32,10 @@ class CatalogContentionTest {
                         if(outcome==CasTelemetry.Outcome.SUCCESS) samples.get(stage).add(nanos);
                         else failures.incrementAndGet();
                     });var executor=Executors.newFixedThreadPool(workers)) {
-                // Warm the database and connection pool with one untimed mutation pair.
+                // Allow Hikari's default minimum-idle population to complete.
+                // No other client is connected to this disposable database.
+                awaitPoolPopulation();
+                // Warm the database with an untimed mutation pair.
                 var warm=fixture(tenant);
                 repo.reserve(warm);repo.abandon(tenant,warm.operationId());
                 // No physical blob exists in this catalog-only fixture.
@@ -58,14 +64,32 @@ class CatalogContentionTest {
                 for(var stage:List.of(CasTelemetry.Stage.DB_POOL_WAIT,CasTelemetry.Stage.DB_LOCK_WAIT,CasTelemetry.Stage.DB_MUTATE)) {
                     var values=samples.get(stage).stream().mapToLong(Long::longValue).sorted().toArray();
                     assertEquals(expected,values.length);
-                    System.out.printf(Locale.ROOT,"CONTENTION,%d,%s,%d,%.6f,%.6f,%.6f,%.6f,%.3f%n",
-                            workers,stage,expected,percentile(values,.50),percentile(values,.95),
+                    System.out.printf(Locale.ROOT,"CONTENTION,%d,%d,%s,%d,%.6f,%.6f,%.6f,%.6f,%.3f%n",
+                            trial,workers,stage,expected,percentile(values,.50),percentile(values,.95),
                             percentile(values,.99),values[values.length-1]/1e6,expected/(elapsed/1e9));
                 }
                 assertTrue(repo.pendingUploads(tenant).isEmpty());
                 assertEquals(workers*50,repo.pendingCleanups(tenant).size());
             }
         }
+    }
+
+    }
+
+    private void awaitPoolPopulation() throws Exception {
+        long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(30);
+        try(var connection=java.sql.DriverManager.getConnection(db.getJdbcUrl(),db.getUsername(),db.getPassword());
+            var statement=connection.prepareStatement(
+                "SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND backend_type='client backend' AND pid<>pg_backend_pid()")) {
+            while(System.nanoTime()<deadline) {
+                try(var result=statement.executeQuery()) {
+                    result.next();
+                    if(result.getInt(1)==10)return;
+                }
+                Thread.sleep(100);
+            }
+        }
+        fail("Pool did not populate ten database sessions");
     }
 
     private static double percentile(long[] values,double p) {

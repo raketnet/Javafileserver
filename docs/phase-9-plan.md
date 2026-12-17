@@ -160,3 +160,25 @@ measured workload, and assert an empty pending journal. The measured
 cleanup-count assertion is unchanged. Full/parser #275 and CAS #18,
 CAS-S3 #14 and filesystem #19 passed. A complete contention run is pending;
 partial single-worker results are not a scaling baseline.
+
+## Measured catalog contention and repeat qualification
+
+Run 50065081560 at 577f8e2 passed 7,500 mutations. Results (ms unless throughput):
+
+| Workers | Mutations/s | Pool P99 | Lock P99 | Mutation P99 |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 782.979 | 0.019 | 1.036 | 2.601 |
+| 4 | 1192.670 | 5.714 | 6.655 | 9.772 |
+| 10 | 1133.788 | 31.217 | 13.363 | 38.882 |
+| 20 | 1675.976 | 57.656 | 7.346 | 62.691 |
+| 40 | 1798.697 | 272.047 | 7.236 | 277.087 |
+
+Pool acquisition dominates high-concurrency tail latency in this trial;
+percentiles are not additive. At 40 workers throughput increased 7.3% over
+20, while mutation P99 increased 4.4x. Pool creation, accumulating history,
+and short trials confound conclusions. Repeat with three seeded shuffled
+orders, wait for ten database sessions before each trial, and retain all
+45 stage summaries (22,500 measured mutations). Session count verifies pool
+population, not that every connection has executed a warm-up transaction.
+No pool tuning or lock changes yet. Full/parser #276, CAS #19, CAS-S3 #15,
+filesystem #20 passed.
