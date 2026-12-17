@@ -413,3 +413,17 @@ result persistence, absent from this harness. Preserve defaults. Shutdown
 retains ownership when active workers cannot drain. Review timeout/lease
 relationship and durable backlog in real composition before activation.
 Full/parser #291 passed. Memory qualification remains open.
+
+## Parser resource probe
+
+Measure cgroup v2 memory.peak from inside each restricted Docker container
+immediately after the Java child exits and before container removal. The
+measurement-only shell wrapper preserves the existing Java flags, memory,
+CPU, PID, user, network and filesystem restrictions. It adds shell overhead
+and does not change the production launcher. Four concurrency levels,
+1/2/4/8, twenty balanced synthetic documents each, eighty samples total.
+Validate the protocol response and cgroup peak for every extraction, then
+verify no remaining parser containers. This is per-container charged memory
+(including cache/native memory), not JVM heap, process RSS or simultaneous
+aggregate host peak. Requires readable cgroup v2 memory.peak; fail closed
+if unavailable. Target-host/rootless and large-input qualification remain open.

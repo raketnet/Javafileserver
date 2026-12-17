@@ -24,7 +24,10 @@ mode.add_argument("--container", choices=["podman", "docker"], help="Local conta
 mode.add_argument("--systemd", action="store_true", help="Administrator-only disposable Linux qualification")
 parser.add_argument('--benchmark', type=pathlib.Path, help='Write repeated synthetic extraction timings to CSV')
 parser.add_argument('--concurrency-benchmark', type=pathlib.Path, help='Measure concurrent isolated extraction batches')
+parser.add_argument('--resource-benchmark', type=pathlib.Path, help='Capture Docker cgroup memory peaks after each synthetic extraction')
 args = parser.parse_args()
+if args.resource_benchmark and args.container != 'docker':
+    parser.error('Resource benchmark requires Docker and Linux cgroup v2')
 if args.concurrency_benchmark and not args.container:
     parser.error('Concurrent benchmark requires local container isolation')
 if args.benchmark and args.systemd:
@@ -208,5 +211,64 @@ with tempfile.TemporaryDirectory(prefix="riddler-parser-", dir="/var/lib" if arg
         with args.concurrency_benchmark.open("w", newline="") as output:
             writer = csv.writer(output)
             writer.writerow(["trial", "workers", "sample", "format", "service_ns", "batch_wall_ns"])
+            writer.writerows(rows)
+    if args.resource_benchmark:
+        # Keep the container alive briefly after Java exits, so memory.peak
+        # can be read from its own cgroup before container removal.
+        # This is a measurement-only wrapper, not the production launcher.
+        cases = [("text", b"Hello world\n", "text/plain", "Hello world"),
+                 ("pdf", sample_pdf(), "application/pdf", "Riddler PDF smoke test")]
+        for filename, mime, expected in office_formats:
+            cases.append((filename, (fixtures / filename).read_bytes(),
+                          "application/vnd.openxmlformats-officedocument." + mime, expected))
+        rows = []
+        wrapper = ('java -XX:+UseSerialGC -XX:ActiveProcessorCount=1 -Xmx128m '
+                   '-Djava.io.tmpdir=/tmp -jar /app/parser.jar; rc=$?; '
+                   'printf "MEMORY_PEAK=" >&2; cat /sys/fs/cgroup/memory.peak >&2 || exit 98; '
+                   'exit "$rc"')
+        def resource_sample(item):
+            name, data, mime, expected = item
+            container = "riddler-parser-" + uuid.uuid4().hex
+            try:
+                result = subprocess.run(
+                    [runtime, "run", "--name", container, "--pull=never", "-i",
+                     "--network=none", "--read-only", "--cap-drop=ALL",
+                     "--security-opt=no-new-privileges", "--memory=256m",
+                     "--memory-swap=256m", "--cpus=1", "--pids-limit=64",
+                     "--tmpfs", "/tmp:rw,noexec,nosuid,nodev,size=32m",
+                     "--user=10001:10001", "--log-driver=none",
+                     "--entrypoint", "/bin/sh", image, "-c", wrapper],
+                    input=struct.pack(">Iq", 0x52445031, len(data)) + data,
+                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30, check=False)
+                assert result.returncode == 0, "Resource probe failed"
+                assert 8 <= len(result.stdout) <= 32776
+                magic, length = struct.unpack(">II", result.stdout[:8])
+                assert magic == 0x52445031 and length == len(result.stdout) - 8
+                response = json.loads(result.stdout[8:].decode("utf-8", errors="strict"))
+                assert set(response) == {"detectedMimeType", "text", "truncated"}
+                assert response["detectedMimeType"] == mime
+                assert expected in response["text"] and not response["truncated"]
+                matches = re.findall(rb"(?m)^MEMORY_PEAK=([0-9]+)$", result.stderr)
+                assert len(matches) == 1, "Missing cgroup memory peak"
+                peak = int(matches[0])
+                assert 0 < peak <= 256 * 1024 * 1024, "Unexpected cgroup memory peak"
+                return name, peak
+            finally:
+                subprocess.run([runtime, "rm", "-f", container], check=True,
+                               stdout=subprocess.DEVNULL, timeout=10)
+        for workers in (1, 2, 4, 8):
+            workload = cases * 4
+            random.Random(42).shuffle(workload)
+            with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
+                results = list(pool.map(resource_sample, workload))
+            for index, (name, peak) in enumerate(results):
+                rows.append((workers, index, name, peak))
+            print(f"PARSER_MEMORY,{workers},{len(results)},"
+                  f"{max(peak for _, peak in results)}", flush=True)
+        assert len(rows) == 80
+        args.resource_benchmark.parent.mkdir(parents=True, exist_ok=True)
+        with args.resource_benchmark.open("w", newline="") as output:
+            writer = csv.writer(output)
+            writer.writerow(["workers", "sample", "format", "cgroup_peak_bytes"])
             writer.writerows(rows)
 print("Standalone parser smoke test passed")
