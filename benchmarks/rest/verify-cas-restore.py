@@ -72,6 +72,25 @@ def verify(api, fixtures):
         assert api.request("GET", "/" + file_id) == payload
 
 
+def verify_blobs(database, root, fixtures):
+    rows = subprocess.check_output(
+        ["psql", "-XAt", "-F", "|", "-v", "ON_ERROR_STOP=1",
+         "-h", "127.0.0.1", "-U", "riddler", "-d", database,
+         "-c", "SELECT file_id, blob_id FROM riddler_cas_reference ORDER BY file_id"],
+        env=ENV, text=True, timeout=15).splitlines()
+    mapping = dict(row.split("|") for row in rows)
+    assert set(mapping) == set(fixtures), mapping
+    by_payload = {}
+    for file_id, payload in fixtures.items():
+        blob = mapping[file_id]
+        checksum = hashlib.sha256(payload).hexdigest()
+        assert by_payload.setdefault(checksum, blob) == blob
+        paths = list(root.rglob(blob + ".blob"))
+        assert len(paths) == 1, (blob, paths)
+        assert paths[0].read_bytes() == payload
+    assert len(set(mapping.values())) == len(by_payload) == 2
+
+
 def main():
     assert os.environ.get("GITHUB_ACTIONS") == "true", "Disposable CI only"
     assert os.environ.get("DB_URL") == "jdbc:postgresql://127.0.0.1:5432/riddler"
@@ -98,7 +117,7 @@ def main():
             fixtures = {first: payload, second: payload, third: payload + b"x"}
             assert len(fixtures) == 3
             verify(api, fixtures)
-            assert len(list(source.glob("*.blob"))) == 2
+            verify_blobs("riddler", source, fixtures)
             stop(process)
             process = None
             before = time.monotonic()
@@ -115,7 +134,7 @@ def main():
             process = start(restored_env, RESULTS / "restored.log")
             ready(process)
             verify(api, fixtures)
-            assert len(list(restored.glob("*.blob"))) == 2
+            verify_blobs("riddler_restore", restored, fixtures)
             api.request("DELETE", "/" + first, status=204)
             del fixtures[first]
             verify(api, fixtures)
@@ -129,6 +148,7 @@ def main():
             process = start(restored_env, RESULTS / "restarted.log")
             ready(process)
             verify(api, fixtures)
+            verify_blobs("riddler_restore", restored, fixtures)
             stop(process)
             process = None
             report = {"backup_seconds": backup_seconds, "restore_seconds": restore_seconds,
