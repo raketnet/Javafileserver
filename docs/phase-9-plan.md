@@ -212,3 +212,40 @@ was not reached. Correct both append and validation paths; preserve the
 1862.705 mutations/s, end-to-end P99 398.493868 ms. No comparison claim
 until both strategies pass. Full/parser #278 and CAS #21, CAS-S3 #17,
 filesystem #22 passed.
+
+## Admission experiment results and architecture decision
+
+Run 50077277541 at c3940da passed both strategies (240 stage summaries,
+54,600 measured mutations). Median of three trial-level end-to-end P99
+values, including admission queue, and throughput:
+
+| Workers | Unrestricted P99 ms | Cap 4 P99 ms | Unrestricted mutations/s | Cap 4 mutations/s |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | .713 | .900 | 2157.480 | 2397.862 |
+| 2 | 1.604 | 1.819 | 2681.439 | 2650.941 |
+| 4 | 3.655 | 3.432 | 2607.381 | 2615.934 |
+| 6 | 5.460 | 4.943 | 2607.025 | 2544.571 |
+| 8 | 7.500 | 5.834 | 2564.846 | 2704.082 |
+| 10 | 9.666 | 6.802 | 2606.023 | 2709.251 |
+| 20 | 31.235 | 11.854 | 2650.183 | 2795.877 |
+| 40 | 75.453 | 21.743 | 2710.756 | 2816.508 |
+
+At 40 workers, cap 4 reduced end-to-end P99 by 71.2%; throughput was 3.9%
+higher in this run. Pool P99 fell from 71.814 to .006862 ms, lock P99
+from 5.583 to 1.773 ms, and admission P99 was 19.476 ms. These percentiles
+are not additive. Both arms are short closed-loop catalog experiments;
+cap 40 ran first, each arm uses a fresh test database, and JVM/host noise
+and ordering remain potential confounders. No inference of a production
+throughput increase, queue fairness SLA or HTTP capacity is warranted.
+Full/parser #279 passed.
+
+Decision: retain the existing advisory transaction lock and pool size 10.
+Investigate a mutation-only admission port with fair, finite queue,
+interruptible bounded wait, explicit overload outcome, no permit leaks,
+and separate queue telemetry. Never acquire a permit while holding a JDBC
+connection; never hold one across physical blob I/O. Reads and processing
+job operations require separate analysis, and admission failure after an
+external side effect must preserve durable recovery and idempotency.
+An experimental primitive may be tested in isolation, but wiring into the
+repository is deferred until lifecycle, cleanup/recovery and HTTP overload
+mapping are reviewed. Keep production behavior unchanged by default.
