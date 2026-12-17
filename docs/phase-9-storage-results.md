@@ -69,3 +69,21 @@ controlled historical comparison. No caching or admission default change.
 The mixed workload does not establish remote or HTTP performance.
 Full #286 failed dependency resolution (Maven Central HTTP 429); retry
 requested, parser passed.
+
+## Whole-path buffer A/B decision
+
+[Run 50115949845](https://github.com/raketnet/Javafileserver/actions/runs/50115949845) at 155ba7f passed all 800 measured uploads. Mean of two trial summaries (not pooled percentiles):
+
+| Profile | Buffer KiB | MiB/s | P50 ms | P99 ms |
+| --- | ---: | ---: | ---: | ---: |
+| CAS | 8 | 434.785 | 92.312 | 158.214 |
+| CAS | 64 | 431.425 | 95.499 | 157.632 |
+| CAS-S3 | 8 | 130.900 | 276.733 | 737.223 |
+| CAS-S3 | 64 | 132.015 | 275.027 | 848.832 |
+
+Retain 8 KiB: the isolated kernel gain does not translate into a compelling
+whole-path benefit. S3 throughput improves only 0.85% while mean trial P99
+increases 15.1%; two trials and noisy tails cannot establish regression
+significance. No configuration surface or runtime tuning justified.
+Phase 9.5 exploratory storage qualification complete; target deployment
+capacity and cold/network storage qualification remain open.

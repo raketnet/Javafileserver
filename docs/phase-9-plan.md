@@ -373,3 +373,7 @@ isolated JVM startup. Images are prebuilt. Standalone and container CPU/GC
 settings differ, so this is a profile comparison rather than pure container
 overhead. Ten samples per trial make P95 the maximum. No untrusted inputs
 in the standalone benchmark; production activation remains prohibited.
+
+Whole-path buffer A/B passed all 800 uploads. Keep the existing 8 KiB
+buffer, see phase-9-storage-results.md. Close exploratory 9.5; target-host
+qualification remains open. Continue 9.6 parser process measurements.
