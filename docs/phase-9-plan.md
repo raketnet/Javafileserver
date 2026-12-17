@@ -136,3 +136,18 @@ is now forwarded by the coordinator, managed runtime and service, preserving
 ownership checks and the secured service READ permission. Non-capable storage
 is explicitly unsupported; no OFFSET fallback. Public REST endpoint and
 service-specific tests remain the next qualification step.
+
+## Catalog contention experiment
+
+Opt-in Testcontainers PostgreSQL 17 benchmark directly exercises the real
+catalog with 1, 4, 10, 20 and 40 concurrent workers against the existing
+10-connection pool. Each worker reserves and abandons 50 unique candidates;
+no physical files, HTTP, or coordinator are involved. A start barrier and
+bounded futures coordinate the workload. Record p50/p95/p99/max for pool
+acquisition, advisory lock and whole mutation, plus mutation throughput.
+All samples must be present, no failures or pending reservations, and the
+expected cleanup journal must remain. These stages overlap and must not be
+summed. Scenarios use distinct tenants in one database; catalog history
+accumulates, pool startup is only partially warmed, and there is one trial
+per concurrency level. This isolates contention rather than proving maximum
+application capacity. No changes to lock scope or pool sizing.

@@ -1,0 +1,38 @@
+name: PostgreSQL catalog contention
+on:
+  push:
+    branches: [phase-9-performance-readiness]
+    paths:
+      - '.github/workflows/postgres-contention.yml'
+      - '**/CatalogContentionTest.java'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  contention:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Run isolated catalog contention
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p contention-results
+          java -version > contention-results/environment.txt 2>&1
+          lscpu >> contention-results/environment.txt
+          free -m >> contention-results/environment.txt
+          mvn -B -pl riddler-storage-postgres -am test -Dtest=CatalogContentionTest -Dsurefire.failIfNoSpecifiedTests=false -Driddler.catalog.contention=true | tee contention-results/run.log
+          echo 'workers,stage,samples,p50_ms,p95_ms,p99_ms,max_ms,mutations_per_second' > contention-results/summary.csv
+          grep '^CONTENTION,' contention-results/run.log | cut -d, -f2- >> contention-results/summary.csv
+          test "$(wc -l < contention-results/summary.csv)" -eq 16
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: postgres-contention
+          path: contention-results/
