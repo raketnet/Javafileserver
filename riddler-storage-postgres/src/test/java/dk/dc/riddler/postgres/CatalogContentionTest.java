@@ -32,6 +32,10 @@ class CatalogContentionTest {
                 // Warm the database and connection pool with one untimed mutation pair.
                 var warm=fixture(tenant);
                 repo.reserve(warm);repo.abandon(tenant,warm.operationId());
+                // No physical blob exists in this catalog-only fixture.
+                repo.completeCleanup(new BlobCleanup(tenant,warm.candidateId()));
+                assertTrue(repo.pendingCleanups(tenant).isEmpty());
+                assertTrue(repo.pendingUploads(tenant).isEmpty());
                 samples.values().forEach(Queue::clear);
                 var ready=new CountDownLatch(workers);
                 var start=new CountDownLatch(1);

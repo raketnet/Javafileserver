@@ -151,3 +151,12 @@ summed. Scenarios use distinct tenants in one database; catalog history
 accumulates, pool startup is only partially warmed, and there is one trial
 per concurrency level. This isolates contention rather than proving maximum
 application capacity. No changes to lock scope or pool sizing.
+
+Contention run #1 at f66e0cf completed the single-worker measurement but
+failed the cleanup-journal assertion (51 instead of 50). The warm-up
+abandon correctly created one additional cleanup record. Complete that
+synthetic warm-up generation before clearing telemetry and beginning the
+measured workload, and assert an empty pending journal. The measured
+cleanup-count assertion is unchanged. Full/parser #275 and CAS #18,
+CAS-S3 #14 and filesystem #19 passed. A complete contention run is pending;
+partial single-worker results are not a scaling baseline.
