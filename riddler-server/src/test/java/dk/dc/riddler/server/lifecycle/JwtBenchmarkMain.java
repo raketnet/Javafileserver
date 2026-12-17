@@ -20,7 +20,7 @@ public final class JwtBenchmarkMain {
         if(args.length!=1)throw new IllegalArgumentException("Token directory required");
         var directory=Path.of(args[0]);
         var config=ServerConfig.fromEnvironment(System.getenv());
-        if(config.security().development() || !config.storageType().equals("cas"))
+        if(config.security().development() || !Set.of("cas","cas-s3").contains(config.storageType()))
             throw new IllegalArgumentException("Secured CAS benchmark required");
         var keys=KeyPairGenerator.getInstance("RSA");
         keys.initialize(2048);

@@ -71,3 +71,15 @@ private temporary directory outside uploaded artifacts. Static key resolution
 excludes HTTPS/JWKS lookup latency; production TLS, issuer interoperability and
 key rotation are not benchmarked. Physical deduplication gate #3 passed at
 920f6a0; full/parser CI #255 also passed after dependency retries.
+
+## Remote CAS-S3 smoke
+
+The separate REST CAS-S3 workflow uses SeaweedFS 4.57 on loopback, PostgreSQL
+17, isolated buckets, databases and staging roots for development and JWT
+profiles. It reuses the same six workload combinations per security mode and
+the test-only signed-token launcher. All lifecycle checks and logical cleanup
+checks remain mandatory. The local physical-file probe is deliberately not
+run against remote storage; remote object-level reclamation requires a
+separate probe. No WAN, cloud provider, TLS/JWKS or distributed ownership
+qualification is implied. Separate CI runners are not a controlled paired
+performance comparison. CAS JWT smoke #4 passed at 5a1af43.
