@@ -295,3 +295,18 @@ uses same-host S3, and does not measure cold reads or target network latency.
 The two repetitions are exploratory, not statistical proof of regression.
 No production tuning. Next isolate streaming allocations and mixed read/write
 behavior before deciding whether a storage optimization is warranted.
+
+### Comparison buffer experiment
+
+Review: ContentVerifier compares candidate and pinned winner byte-for-byte
+using two 8 KiB buffers, bounded by descriptor size. S3BlobStore first
+stages and hashes uploads on disk, then conditionally publishes via the SDK;
+remote comparison consequently reads two remote streams. Preserve this
+integrity and durability behavior. An opt-in in-memory loop experiment
+compares 8/32/64/256 KiB buffers, three seeded shuffled trials, 100 measured
+10 MiB comparisons per size/trial, with per-thread allocation and latency.
+Mismatch and unequal-length checks remain. This is a copied comparison
+kernel, not a production-path benchmark, JMH substitute or remote I/O
+measurement; JIT/GC and shared source array cache effects may influence it.
+Use it only to screen candidates before measuring actual storage streams.
+No runtime buffer changes.
