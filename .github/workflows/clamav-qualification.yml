@@ -30,17 +30,23 @@ jobs:
           sudo freshclam
       - name: Start isolated test listener
         run: |
-          printf '%s\n' 'Foreground yes' 'TCPSocket 3310' 'TCPAddr 127.0.0.1' 'StreamMaxLength 25M' 'DatabaseDirectory /var/lib/clamav' > "$RUNNER_TEMP/riddler-clamd.conf"
+          printf '%s\n' 'Foreground yes' 'LogSyslog yes' 'TCPSocket 3310' 'TCPAddr 127.0.0.1' 'StreamMaxLength 25M' 'DatabaseDirectory /var/lib/clamav' > "$RUNNER_TEMP/riddler-clamd.conf"
           sudo install -o root -g clamav -m 0640 "$RUNNER_TEMP/riddler-clamd.conf" /etc/clamav/riddler-qualification.conf
-          sudo systemd-run --unit=riddler-clamd-qualification --property=User=clamav /usr/sbin/clamd --config-file=/etc/clamav/riddler-qualification.conf
+          sudo systemd-run --unit=riddler-clamd-qualification --property=User=clamav --property=Type=exec /usr/sbin/clamd --config-file=/etc/clamav/riddler-qualification.conf
           python3 - <<'PY'
           import socket, time
-          deadline = time.monotonic() + 120
+          deadline = time.monotonic() + 180
           while time.monotonic() < deadline:
               try:
                   with socket.create_connection(('127.0.0.1', 3310), timeout=2) as s:
                       s.sendall(b'zPING\x00')
-                      if s.recv(64) == b'PONG\x00':
+                      response = bytearray()
+                      while len(response) < 64 and not response.endswith(b'\x00'):
+                          chunk = s.recv(64 - len(response))
+                          if not chunk:
+                              break
+                          response.extend(chunk)
+                      if response == b'PONG\x00':
                           break
               except OSError:
                   pass
@@ -52,6 +58,12 @@ jobs:
         env:
           RIDDLER_CLAMD_LIVE_PORT: '3310'
         run: mvn -B -pl riddler-processing-clamav -am clean verify
+      - name: Scanner startup diagnostics
+        if: always()
+        run: |
+          sudo systemctl status riddler-clamd-qualification.service --no-pager || true
+          sudo journalctl -u riddler-clamd-qualification.service -n 100 --no-pager || true
+          sudo ss -ltnp 'sport = :3310' || true
       - name: Stop test scanner
         if: always()
         run: sudo systemctl stop riddler-clamd-qualification.service || true

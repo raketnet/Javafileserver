@@ -189,3 +189,5 @@ This is a CI-host configuration check, not per-launch attestation of the
 Java adapter, a workload stress test or a proof of descendant termination.
 The probe overrides the image entrypoint only for qualification. Results
 pending; production activation remains blocked.
+
+At 1e26579, both effective container policy probes (#6) and full/parser builds (#234) passed. This qualifies the tested CI configuration, not every deployment. ClamAV live qualification #1 installed and updated the scanner but timed out during readiness. The next run captures service diagnostics and handles fragmented PONG responses. Root cause remains unconfirmed.
