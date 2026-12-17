@@ -160,3 +160,11 @@ cursors, verifies the preceding record against OFFSET, and reports mismatched
 fixture IDs if the check fails. No correctness assertion is relaxed. Cursor
 traversal is setup overhead and excluded from the custom timing trends.
 Full/parser #271 and all three REST smoke profiles passed at dc1c347.
+
+Run #3 at 694a702 failed the serialized page equality check, but diagnostics
+showed all 20 expected and actual IDs in identical order. JSON object member
+ordering is not part of the REST contract and stringify is order-sensitive.
+The comparator now canonicalizes object keys recursively, preserving array
+order, all field names and values. Self-checks reject changed metadata, missing
+fields and reordered records. This tests the serialization-order hypothesis;
+actual success remains to be verified. No production changes.

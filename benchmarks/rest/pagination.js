@@ -24,7 +24,28 @@ function get(path) {
     return r;
 }
 
+// JSON object member order has no semantic meaning. Preserve array order and
+// compare every field recursively, including values and field presence.
+function canonical(value) {
+    if (Array.isArray(value)) return value.map(canonical);
+    if (value !== null && typeof value === 'object') {
+        const result = {};
+        for (const key of Object.keys(value).sort()) result[key] = canonical(value[key]);
+        return result;
+    }
+    return value;
+}
+
+function equalPage(a, b) {
+    return JSON.stringify(canonical(a)) === JSON.stringify(canonical(b));
+}
+
 export function setup() {
+    if (!equalPage([{id:'a', size:1}], [{size:1, id:'a'}]) ||
+        equalPage([{id:'a', size:1}], [{id:'a', size:2}]) ||
+        equalPage([{id:'a'},{id:'b'}], [{id:'b'},{id:'a'}]) ||
+        equalPage([{id:'a', size:1}], [{id:'a'}]))
+        fail('Page comparator self-test failed');
     // Obtain a real server-issued cursor by traversing pages outside timing.
     let cursor = null;
     let remaining = offset;
@@ -43,7 +64,7 @@ export function setup() {
     const expected = get('?limit=20&offset=' + offset).json();
     if (expected.length !== 20) fail('Incomplete fixture');
     const actual = get('/page?limit=20&cursor=' + cursor).json().files;
-    if (JSON.stringify(actual) !== JSON.stringify(expected)) fail('Page mismatch: expected IDs ' + expected.map(x=>x.id).join(',') + '; actual IDs ' + actual.map(x=>x.id).join(','));
+    if (!equalPage(actual, expected)) fail('Page mismatch: first differing index ' + expected.findIndex((x,i)=>!equalPage(x,actual[i])) + '; expected count ' + expected.length + '; actual count ' + actual.length);
     return { cursor, expected };
 }
 
@@ -52,13 +73,13 @@ export default function(state) {
     const offsetRead = () => {
         const r = get('?limit=20&offset=' + offset);
         offsetTime.add(r.timings.duration);
-        if (!check(r, { 'offset identity': x => JSON.stringify(x.json()) === JSON.stringify(state.expected) }))
+        if (!check(r, { 'offset identity': x => equalPage(x.json(), state.expected) }))
             fail('Offset page changed');
     };
     const cursorRead = () => {
         const r = get('/page?limit=20&cursor=' + state.cursor);
         cursorTime.add(r.timings.duration);
-        if (!check(r, { 'cursor identity': x => JSON.stringify(x.json().files) === JSON.stringify(state.expected) }))
+        if (!check(r, { 'cursor identity': x => equalPage(x.json().files, state.expected) }))
             fail('Cursor page changed');
     };
     if (__ITER % 2 === 0) { offsetRead(); cursorRead(); }
