@@ -249,3 +249,33 @@ external side effect must preserve durable recovery and idempotency.
 An experimental primitive may be tested in isolation, but wiring into the
 repository is deferred until lifecycle, cleanup/recovery and HTTP overload
 mapping are reviewed. Keep production behavior unchanged by default.
+
+## Admission integration safety review
+
+Full/parser #280 and filesystem #23, CAS #22, CAS-S3 #18 passed at
+296e1d7; all four MutationAdmissionTest cases passed.
+
+Review of DeduplicationCoordinator, UploadPublication and CleanupProcessor:
+
+| Operation | Admission consequence |
+| --- | --- |
+| reserve | Before physical candidate write; rejection can be safe only with known no-side-effect outcome |
+| publishNew / attachVerified | Candidate already exists; compensation must remain available |
+| abandon | Compensation and exclusive-start recovery; must not be blocked by user admission |
+| detach | User-visible mutation; distinguish rejection before transaction from unknown commit outcome |
+| completeCleanup | Physical generation may already be deleted; preserve durable journal and retry |
+| read / active / list | Separate workload; do not apply mutation admission indiscriminately |
+
+Publication and retirement already serialize on the coordinator monitor;
+the repository benchmark bypasses that monitor. Repository-level admission
+results therefore cannot establish a server-level improvement. Waiting for
+admission while holding the monitor could delay unrelated metadata reads,
+cleanup and shutdown. Uploads already have count and byte admission limits.
+A second queue may increase complexity without increasing useful capacity.
+
+Decision: keep MutationAdmission in test scope. Do not introduce repository
+rejection or HTTP 429 mapping for partially completed mutations. Reconsider
+only after a mixed server workload demonstrates a bottleneck in the real
+call path, with recovery and shutdown regression tests. Existing lock and
+pool configuration remain unchanged. Mark isolated database performance
+qualification complete, with production admission a deferred optimization.

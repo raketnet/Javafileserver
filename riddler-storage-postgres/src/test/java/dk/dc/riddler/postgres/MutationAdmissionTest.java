@@ -58,6 +58,48 @@ class MutationAdmissionTest {
         }
     }
 
+    @Test void saturatedQueueRejectsWithoutLosingPermit() throws Exception {
+        var gate = new MutationAdmission(1, 1, Duration.ofSeconds(2));
+        var held = gate.acquire().orElseThrow();
+        var started = new CountDownLatch(1);
+        var entered = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        var finished = new CompletableFuture<Void>();
+        var waiter = new Thread(() -> {
+            started.countDown();
+            try (var permit = gate.acquire().orElseThrow()) {
+                entered.countDown();
+                if (!release.await(3, TimeUnit.SECONDS))
+                    throw new AssertionError("Release timeout");
+                finished.complete(null);
+            } catch (Throwable failure) {
+                finished.completeExceptionally(failure);
+            }
+        });
+        waiter.start();
+        try {
+            assertTrue(started.await(1, TimeUnit.SECONDS));
+            // Wait until the sole queue slot is occupied. No timing-based sleep.
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(1);
+            while (waiter.getState() != Thread.State.TIMED_WAITING
+                    && System.nanoTime() < deadline) Thread.onSpinWait();
+            assertEquals(Thread.State.TIMED_WAITING, waiter.getState());
+            assertTrue(gate.acquire().isEmpty());
+            held.close();
+            assertTrue(entered.await(1, TimeUnit.SECONDS));
+            release.countDown();
+            finished.get(2, TimeUnit.SECONDS);
+        } finally {
+            held.close();
+            release.countDown();
+            waiter.interrupt();
+            waiter.join(3000);
+        }
+        try (var next = gate.acquire().orElseThrow()) {
+            assertNotNull(next);
+        }
+    }
+
     @Test void validatesBounds() {
         assertThrows(IllegalArgumentException.class,
                 () -> new MutationAdmission(0, 0, Duration.ZERO));
