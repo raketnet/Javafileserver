@@ -100,3 +100,18 @@ exact ordered IDs must match the OFFSET page in the static fixture. The
 42-plan report preserves all original queries. No API or schema change yet.
 Equal-timestamp, concurrent mutation, cursor validation and public API contract
 require separate qualification before adoption.
+
+## Cursor qualification
+
+Run 50015994442 at 445bcaf passed all 42 plans after a Maven Central retry.
+Median execution times (ms) for 10k/100k operations respectively: OFFSET
+8.694/78.794, cursor 0.926/0.954, bounded cursor 0.098/0.174. At 100k,
+bounded cursor is approximately 453x faster for this deep-page SQL execution;
+shared hits fall from 4975 to 267. No shared reads were reported. The cursor
+was already known, and its acquisition cost is not included. These are not
+HTTP timings or production SLA evidence. Next run adds one million operations
+and groups 20 receipts per timestamp (10 live), with the deep offset positioned
+inside a timestamp group to exercise the UUID tie-breaker. Exact ordered page
+identity must still match OFFSET. New fixture distribution differs from the
+previous unique-timestamp dataset, so compare variants within each run.
+No runtime interface or public API change until the expanded qualification.

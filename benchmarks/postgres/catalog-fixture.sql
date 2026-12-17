@@ -12,7 +12,7 @@ SELECT tenant_id,checksum,size_bytes,blob_id FROM riddler_cas_blob WHERE state='
 INSERT INTO riddler_cas_operation(operation_id,tenant_id,file_id,candidate_id,name,content_type,created_at,state,published_blob_id)
 SELECT md5('op-'||n)::uuid,'11111111-1111-4111-8111-111111111111',
        md5('file-'||n)::uuid,md5('blob-'||n)::uuid,'fixture-'||n,'application/octet-stream',
-       TIMESTAMPTZ '2026-01-01 00:00:00+00' + n * INTERVAL '1 second','PUBLISHED',md5('blob-'||n)::uuid
+       TIMESTAMPTZ '2026-01-01 00:00:00+00' + ((n-1)/20) * INTERVAL '1 second','PUBLISHED',md5('blob-'||n)::uuid
 FROM generate_series(1,:rows) n;
 INSERT INTO riddler_cas_reference(tenant_id,file_id,blob_id)
 SELECT o.tenant_id,o.file_id,o.published_blob_id FROM riddler_cas_operation o

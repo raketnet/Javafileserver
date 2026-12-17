@@ -51,7 +51,7 @@ jobs:
           psql -h 127.0.0.1 -U riddler -d riddler -c 'SELECT version()' >postgres-results/environment.txt
           lscpu >>postgres-results/environment.txt
           free -m >>postgres-results/environment.txt
-          for rows in 10000 100000; do
+          for rows in 10000 100000 1000000; do
             db="catalog_$rows"
             createdb -h 127.0.0.1 -U riddler "$db"
             export DB_URL="jdbc:postgresql://127.0.0.1:5432/$db"
@@ -62,7 +62,7 @@ jobs:
             actual=$(psql -XAt -h 127.0.0.1 -U riddler -d "$db" -c 'SELECT count(*) FROM riddler_cas_reference')
             test "$actual" -eq "$((rows/2))"
             for run in 1 2 3; do
-              psql -XAt -h 127.0.0.1 -U riddler -d "$db" -v deep_offset="$((rows/2-100))" -f benchmarks/postgres/catalog-plans.sql >"postgres-results/plans-$rows-$run.txt"
+              psql -XAt -h 127.0.0.1 -U riddler -d "$db" -v deep_offset="$((rows/2-97))" -f benchmarks/postgres/catalog-plans.sql >"postgres-results/plans-$rows-$run.txt"
             done
           done
           python3 benchmarks/postgres/summarize-plans.py postgres-results
