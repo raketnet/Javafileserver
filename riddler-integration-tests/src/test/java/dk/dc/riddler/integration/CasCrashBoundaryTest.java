@@ -34,7 +34,20 @@ class CasCrashBoundaryTest {
         exercise("beforeCompleteCleanup", false, true);
     }
 
+    @Test void recoverAfterReservationBeforeWritingBlob() throws Exception {
+        exercise("afterReserve", false, false);
+    }
+
+    @Test void recoverBeforeDuplicateAttachment() throws Exception {
+        exercise("beforeAttach", false, false);
+    }
+
+    @Test void recoverAfterDuplicateAttachmentBeforeAcknowledgement() throws Exception {
+        exercise("afterAttach", true, true);
+    }
+
     private void exercise(String boundary, boolean committed, boolean cleanup) throws Exception {
+        boolean duplicate = boundary.endsWith("Attach");
         try (var db = new PostgreSQLContainer<>("postgres:17")) {
             db.start();
             var tenant = new TenantId(UUID.randomUUID());
@@ -54,7 +67,7 @@ class CasCrashBoundaryTest {
                 assertEquals(CRASH_EXIT, child.exitValue(), Files.readString(log));
                 try (var repo = repository(db)) {
                     assertEquals(committed ? 2 : 1, repo.list(tenant, 10, 0).size());
-                    assertEquals(boundary.equals("beforePublish") ? 1 : 0,
+                    assertEquals(java.util.Set.of("beforePublish", "afterReserve", "beforeAttach").contains(boundary) ? 1 : 0,
                             repo.pendingUploads(tenant).size());
                     assertEquals(cleanup ? 1 : 0, repo.pendingCleanups(tenant).size());
                 }
@@ -64,13 +77,13 @@ class CasCrashBoundaryTest {
                     assertEquals(committed ? 2 : 1, c.list(10, 0).size());
                     for (var file : c.list(10, 0)) {
                         try (var in = c.open(file.id())) {
-                            assertArrayEquals(new byte[]{file.id().equals(survivor) ? (byte) 1 : (byte) 2},
+                            assertArrayEquals(new byte[]{(duplicate || file.id().equals(survivor)) ? (byte) 1 : (byte) 2},
                                     in.readAllBytes());
                         }
                     }
                     assertTrue(c.find(survivor).isPresent());
                     try (var files = Files.list(root)) {
-                        assertEquals(committed ? 2 : 1,
+                        assertEquals(committed && !duplicate ? 2 : 1,
                                 files.filter(p -> p.getFileName().toString().endsWith(".blob")).count());
                     }
                 }
@@ -99,13 +112,16 @@ class CasCrashBoundaryTest {
                             new Class<?>[]{SharedContentRepository.class}, (proxy, method, args) -> {
                                 String name = method.getName();
                                 if (("beforePublish".equals(boundary) && name.equals("publishNew"))
-                                        || ("beforeCompleteCleanup".equals(boundary) && name.equals("completeCleanup"))) {
+                                        || ("beforeCompleteCleanup".equals(boundary) && name.equals("completeCleanup"))
+                                        || ("beforeAttach".equals(boundary) && name.equals("attachVerified"))) {
                                     Runtime.getRuntime().halt(CRASH_EXIT);
                                 }
                                 Object result;
                                 try { result = method.invoke(repo, args); }
                                 catch (InvocationTargetException e) { throw e.getCause(); }
-                                if ("afterPublish".equals(boundary) && name.equals("publishNew")) {
+                                if (("afterPublish".equals(boundary) && name.equals("publishNew"))
+                                        || ("afterReserve".equals(boundary) && name.equals("reserve"))
+                                        || ("afterAttach".equals(boundary) && name.equals("attachVerified"))) {
                                     Runtime.getRuntime().halt(CRASH_EXIT);
                                 }
                                 return result;
@@ -123,7 +139,7 @@ class CasCrashBoundaryTest {
             var tenant = new TenantId(UUID.fromString(args[1]));
             var repo = new PostgresSharedContentRepository(args[2], args[3], args[4]);
             try (var c = open(root, tenant, repo, args[5])) {
-                var file = c.save("candidate", "text/plain", new ByteArrayInputStream(new byte[]{2}));
+                var file = c.save("candidate", "text/plain", new ByteArrayInputStream(new byte[]{args[5].endsWith("Attach") ? (byte) 1 : (byte) 2}));
                 if ("beforeCompleteCleanup".equals(args[5])) {
                     if (!c.delete(file.id())) throw new AssertionError("Delete failed");
                     c.retryCleanup();
