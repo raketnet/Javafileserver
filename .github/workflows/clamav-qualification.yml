@@ -31,12 +31,15 @@ jobs:
       - name: Start isolated test listener
         run: |
           printf '%s\n' 'Foreground yes' 'LogSyslog yes' 'TCPSocket 3310' 'TCPAddr 127.0.0.1' 'StreamMaxLength 25M' 'DatabaseDirectory /var/lib/clamav' > "$RUNNER_TEMP/riddler-clamd.conf"
-          sudo install -o root -g clamav -m 0640 "$RUNNER_TEMP/riddler-clamd.conf" /etc/clamav/riddler-qualification.conf
-          sudo systemd-run --unit=riddler-clamd-qualification --property=User=clamav --property=Type=exec /usr/sbin/clamd --config-file=/etc/clamav/riddler-qualification.conf
+          sudo install -o root -g clamav -m 0644 "$RUNNER_TEMP/riddler-clamd.conf" /etc/clamav/clamd.conf
+          sudo -u clamav test -r /etc/clamav/clamd.conf
+          sudo systemd-run --unit=riddler-clamd-qualification --property=User=clamav --property=Type=exec /usr/sbin/clamd --config-file=/etc/clamav/clamd.conf
           python3 - <<'PY'
-          import socket, time
+          import socket, time, subprocess
           deadline = time.monotonic() + 180
           while time.monotonic() < deadline:
+              if subprocess.run(['systemctl', 'is-active', '--quiet', 'riddler-clamd-qualification.service']).returncode != 0:
+                  raise SystemExit('clamd service exited before readiness')
               try:
                   with socket.create_connection(('127.0.0.1', 3310), timeout=2) as s:
                       s.sendall(b'zPING\x00')

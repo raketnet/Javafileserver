@@ -209,3 +209,9 @@ Existing real-runtime tests exercise the new sequence. The pre-start check is
 identity/state verification, not effective policy attestation. A timed-out
 create subprocess and concurrent external owners still require review; the
 runtime account must remain exclusive. Qualification pending.
+
+ClamAV qualification #2 reported failure to open/parse the custom config.
+Use the distribution-standard /etc/clamav/clamd.conf on the disposable CI
+runner, verify readability as the service user, and fail readiness promptly
+if the service exits. This addresses a possible path/access policy mismatch;
+precise underlying cause and live scanner qualification remain unverified.
