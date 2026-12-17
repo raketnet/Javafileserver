@@ -427,3 +427,28 @@ verify no remaining parser containers. This is per-container charged memory
 (including cache/native memory), not JVM heap, process RSS or simultaneous
 aggregate host peak. Requires readable cgroup v2 memory.peak; fail closed
 if unavailable. Target-host/rootless and large-input qualification remain open.
+
+## Measured parser resource baseline
+
+Run 50119714623 at 07e4554 passed all 80 synthetic extractions and the
+container policy probe. Maximum reported per-container cgroup peaks for
+1/2/4/8 slots were 67346432/66510848/67358720/66478080 bytes
+(approximately 64 MiB each), under the 256 MiB container limit.
+Full Maven CI, parser performance and concurrency workflows also passed.
+These maxima are not simultaneous aggregate memory measurements and do not
+establish safe capacity for large or adversarial inputs. Preserve current
+worker defaults and container budgets. Before production activation qualify
+representative large inputs, aggregate host memory, rootless target-host
+behavior and scheduler lease/drain behavior. Packaging emitted missing
+logging-provider and overlapping shaded-resource warnings; track these for
+deployment review.
+
+## 9.7 Resilience qualification scope
+
+Next establish a disposable local CAS backup/restore drill using the actual
+PostgreSQL schema and immutable blob root. Stop the coordinator before taking
+both backups, restore into an isolated database and root, preserve namespace
+binding, and verify metadata, byte-for-byte downloads, duplicate logical
+references, deletion isolation and restart recovery. Use synthetic fixtures
+and explicitly record backup/restore duration and integrity results. Do not
+claim online backup consistency or remote CAS recovery from this local drill.
