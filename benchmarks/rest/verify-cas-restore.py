@@ -14,6 +14,7 @@ import urllib.request
 from importlib import import_module
 
 JAR = Path("riddler-server/target/riddler-server-3.0.0-SNAPSHOT.jar").resolve()
+REMOTE = os.environ.get("RESTORE_PROFILE") == "cas-s3"
 RESULTS = Path("restore-results")
 ENV = dict(os.environ, PGPASSWORD="local-dev-only", DB_USER="riddler",
            DB_PASSWORD="local-dev-only", SECURITY_MODE="development",
@@ -21,13 +22,31 @@ ENV = dict(os.environ, PGPASSWORD="local-dev-only", DB_USER="riddler",
            CAS_TENANT_ID="11111111-1111-4111-8111-111111111111", PORT="17070")
 
 
+if REMOTE:
+    ENV.update(STORAGE_TYPE="cas-s3", CAS_S3_SINGLE_HOST="true",
+               S3_ENDPOINT="http://127.0.0.1:8333", S3_REGION="us-east-1",
+               S3_PREFIX="blobs/", S3_ACCESS_KEY="test", S3_SECRET_KEY="test",
+               S3_ALLOW_HTTP="true", AWS_ACCESS_KEY_ID="test",
+               AWS_SECRET_ACCESS_KEY="test", AWS_DEFAULT_REGION="us-east-1",
+               AWS_EC2_METADATA_DISABLED="true")
+
+
+def aws(*args):
+    return subprocess.check_output(
+        ["aws", "--endpoint-url", ENV["S3_ENDPOINT"], *args],
+        env=ENV, timeout=120)
+
+
 def command(*args):
     subprocess.run(args, env=ENV, check=True, timeout=120)
 
 
 def db(name, root):
-    return dict(ENV, DB_URL="jdbc:postgresql://127.0.0.1:5432/" + name,
-                STORAGE_PATH=str(root))
+    env = dict(ENV, DB_URL="jdbc:postgresql://127.0.0.1:5432/" + name,
+               STORAGE_PATH=str(root))
+    if REMOTE:
+        env["S3_BUCKET"] = "riddler-restore-source" if name == "riddler" else "riddler-restore-target"
+    return env
 
 
 def start(env, log):
@@ -85,9 +104,15 @@ def verify_blobs(database, root, fixtures):
         blob = mapping[file_id]
         checksum = hashlib.sha256(payload).hexdigest()
         assert by_payload.setdefault(checksum, blob) == blob
-        paths = list(root.rglob(blob + ".blob"))
-        assert len(paths) == 1, (blob, paths)
-        assert paths[0].read_bytes() == payload
+        if REMOTE:
+            bucket = db(database, root)["S3_BUCKET"]
+            actual = aws("s3", "cp", f"s3://{bucket}/blobs/{blob}.blob", "-",
+                         "--only-show-errors")
+            assert actual == payload
+        else:
+            paths = list(root.rglob(blob + ".blob"))
+            assert len(paths) == 1, (blob, paths)
+            assert paths[0].read_bytes() == payload
     assert len(set(mapping.values())) == len(by_payload) == 2
 
 
@@ -104,8 +129,12 @@ def main():
         os.environ.update(original_env)
         api = import_module("verify-cas-dedup")
         restored_env = db("riddler_restore", restored)
+        provider = "CasS3StorageProvider" if REMOTE else "CasStorageProvider"
+        if REMOTE:
+            for env in (original_env, restored_env):
+                aws("s3api", "create-bucket", "--bucket", env["S3_BUCKET"])
         subprocess.run(["java", "-cp", str(JAR),
-                        "dk.dc.riddler.composed.CasStorageProvider", "initialize"],
+                        "dk.dc.riddler.composed." + provider, "initialize"],
                        env=original_env, check=True, timeout=60)
         process = None
         try:
@@ -124,12 +153,19 @@ def main():
             command("pg_dump", "-h", "127.0.0.1", "-U", "riddler",
                     "-Fc", "-f", str(work / "db.dump"), "riddler")
             shutil.copytree(source, work / "backup")
+            if REMOTE:
+                aws("s3", "sync", f"s3://{original_env['S3_BUCKET']}/blobs/",
+                    str(work / "objects"), "--only-show-errors")
+                assert (work / "objects" / ".riddler-cas-namespace").is_file()
             backup_seconds = time.monotonic() - before
             before = time.monotonic()
             command("createdb", "-h", "127.0.0.1", "-U", "riddler", "riddler_restore")
             command("pg_restore", "-h", "127.0.0.1", "-U", "riddler",
                     "--exit-on-error", "-d", "riddler_restore", str(work / "db.dump"))
             shutil.copytree(work / "backup", restored)
+            if REMOTE:
+                aws("s3", "sync", str(work / "objects"),
+                    f"s3://{restored_env['S3_BUCKET']}/blobs/", "--only-show-errors")
             restore_seconds = time.monotonic() - before
             process = start(restored_env, RESULTS / "restored.log")
             ready(process)
@@ -166,7 +202,7 @@ def main():
                 assert error.code == 404
             stop(process)
             process = None
-            report = {"backup_seconds": backup_seconds, "restore_seconds": restore_seconds,
+            report = {"profile": "cas-s3" if REMOTE else "cas", "backup_seconds": backup_seconds, "restore_seconds": restore_seconds,
                       "restored_references": 3, "verified_after_restart": 2,
                       "crash_recovery_seconds": recovery_seconds, "verified_after_crash": 2}
             (RESULTS / "summary.json").write_text(json.dumps(report, indent=2))
