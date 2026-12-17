@@ -1,9 +1,30 @@
 name: REST CAS benchmark smoke
 on:
   push:
-    branches: [phase-9-performance-readiness]
+    branches: [master, phase-9-performance-readiness]
     paths:
       - 'benchmarks/rest/**'
+      - 'pom.xml'
+      - 'riddler-*/**/pom.xml'
+      - 'riddler-core/**'
+      - 'riddler-spi/**'
+      - 'riddler-service/**'
+      - 'riddler-server/**'
+      - 'riddler-security-jwt/**'
+      - 'riddler-storage-*/**'
+      - '.github/workflows/rest-cas-smoke.yml'
+  pull_request:
+    branches: [master]
+    paths:
+      - 'benchmarks/rest/**'
+      - 'pom.xml'
+      - 'riddler-*/**/pom.xml'
+      - 'riddler-core/**'
+      - 'riddler-spi/**'
+      - 'riddler-service/**'
+      - 'riddler-server/**'
+      - 'riddler-security-jwt/**'
+      - 'riddler-storage-*/**'
       - '.github/workflows/rest-cas-smoke.yml'
   workflow_dispatch:
 permissions:

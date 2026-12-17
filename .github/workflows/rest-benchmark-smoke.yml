@@ -1,9 +1,30 @@
 name: REST benchmark smoke
 on:
   push:
-    branches: [phase-9-performance-readiness]
+    branches: [master, phase-9-performance-readiness]
     paths:
       - 'benchmarks/rest/**'
+      - 'pom.xml'
+      - 'riddler-*/**/pom.xml'
+      - 'riddler-core/**'
+      - 'riddler-spi/**'
+      - 'riddler-service/**'
+      - 'riddler-server/**'
+      - 'riddler-security-jwt/**'
+      - 'riddler-storage-*/**'
+      - '.github/workflows/rest-benchmark-smoke.yml'
+  pull_request:
+    branches: [master]
+    paths:
+      - 'benchmarks/rest/**'
+      - 'pom.xml'
+      - 'riddler-*/**/pom.xml'
+      - 'riddler-core/**'
+      - 'riddler-spi/**'
+      - 'riddler-service/**'
+      - 'riddler-server/**'
+      - 'riddler-security-jwt/**'
+      - 'riddler-storage-*/**'
       - '.github/workflows/rest-benchmark-smoke.yml'
   workflow_dispatch:
 permissions:
@@ -40,7 +61,7 @@ jobs:
           done
           curl -fsS http://127.0.0.1:17070/health/ready
           for size in 4096 1048576; do
-            BASE_URL=http://127.0.0.1:17070 FILE_BYTES="$size" VUS=4 ITERATIONS=5 \
+            BASE_URL=http://127.0.0.1:17070 FILE_BYTES="$size" VUS=4 ITERATIONS=50 \
               k6 run --summary-export="rest-results/size-$size.json" benchmarks/rest/lifecycle.js
           done
           curl -fsS 'http://127.0.0.1:17070/api/v1/files?limit=1' | python3 -c 'import json,sys; assert json.load(sys.stdin)==[]'

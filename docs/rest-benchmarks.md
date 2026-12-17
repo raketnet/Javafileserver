@@ -2,7 +2,7 @@
 
 Run only against a disposable, isolated loopback server and namespace.
 The initial k6 smoke workflow uses the packaged Java 21 server and the
-filesystem development provider, four virtual users, five iterations each,
+filesystem development provider, four virtual users, fifty iterations each,
 and 4 KiB / 1 MiB payloads. Normal functional CI runs separately.
 
 ```sh
@@ -36,3 +36,13 @@ and checks no logical references remain after each. It uses development mode;
 JWT and CAS-S3 qualification remain open. Existing SignedCasHttpTest verifies
 JWT authorization separately, not performance. Physical deduplication and GC
 metrics still require separate verification.
+
+## Continuous regression coverage
+
+REST smoke workflows run for changes to storage, core, SPI, service, server,
+security, reactor POMs and workload scripts on the phase branch and master,
+and for relevant pull requests targeting master. Filesystem coverage increased
+from five to fifty lifecycles per worker and payload size after an intermittent
+concurrent metadata deletion failure. The targeted fix and concurrency unit test
+are in 15dbd56; REST requalification is still required. Listing is weakly
+consistent under concurrent mutations, not a transactional snapshot.
