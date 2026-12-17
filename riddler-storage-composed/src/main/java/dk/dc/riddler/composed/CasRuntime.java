@@ -42,6 +42,7 @@ final class CasRuntime {
         CasMetrics metrics = null;
         MetricsEndpoint endpoint=null;
         JvmGcMetrics gcMetrics=null;
+        HttpTelemetry httpTelemetry=HttpTelemetry.NONE;
         try {
             metrics = new CasMetrics(coordinator,registry);
             var instrumentation = metrics;
@@ -49,6 +50,7 @@ final class CasRuntime {
             if(registry instanceof PrometheusMeterRegistry prometheus) {
                 gcMetrics=new JvmGcMetrics();
                 bindJvmMetrics(registry,gcMetrics);
+                httpTelemetry=new HttpMetrics(registry);
                 endpoint=MetricsEndpoint.start(metricsPort,prometheus::scrape);
             }
             if(opened.reconciliation()!=null) {
@@ -57,7 +59,7 @@ final class CasRuntime {
             }
             collector.start();
             if(opened.processing()!=null) opened.processing().start(new ProcessingMetrics(registry));
-            return new ManagedStorage(coordinator,collector,reconciliation,metrics,endpoint,gcMetrics,opened.processing(),opened.tenant(),opened.jobs());
+            return new ManagedStorage(coordinator,collector,reconciliation,metrics,endpoint,gcMetrics,httpTelemetry,opened.processing(),opened.tenant(),opened.jobs());
         } catch (IOException | RuntimeException | Error failure) {
             close(endpoint,failure);
             close(gcMetrics,failure);
@@ -95,8 +97,8 @@ final class CasRuntime {
         if(resource!=null) try { resource.close(); } catch(Exception e) { failure.addSuppressed(e); }
     }
 
-    private record ManagedStorage(DeduplicationCoordinator coordinator, GarbageCollector collector, GarbageCollector reconciliation, CasMetrics metrics, MetricsEndpoint endpoint, JvmGcMetrics gcMetrics, ProcessingScheduler processing, TenantId tenant, ProcessingJobRepository jobs)
-            implements FileStorage, ProcessingReadPort, FilePageReader {
+    private record ManagedStorage(DeduplicationCoordinator coordinator, GarbageCollector collector, GarbageCollector reconciliation, CasMetrics metrics, MetricsEndpoint endpoint, JvmGcMetrics gcMetrics, HttpTelemetry httpTelemetry, ProcessingScheduler processing, TenantId tenant, ProcessingJobRepository jobs)
+            implements FileStorage, ProcessingReadPort, FilePageReader, HttpTelemetrySource {
         @Override public List<ProcessingJob> listProcessing(TenantId requested,UUID id,int limit,int offset)throws IOException {
             if(!requested.equals(tenant)||jobs==null)return List.of();
             return jobs.list(tenant,id,limit,offset);
