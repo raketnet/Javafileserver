@@ -14,8 +14,8 @@ deterministic and allocated outside timed operations. Each request encoding
 or decoding allocates its normal production frame; SHA-256 measures digest
 reuse, not provider lookup. Response benchmarks cover two bounded text sizes.
 Results are microseconds per operation and GC profiler allocation metrics.
-They do not measure disk, database, network, container or end-to-end latency.
-CI uses shortened smoke parameters only; do not treat smoke scores as a baseline.
+The protocol benchmarks do not measure disk, database, network, container or end-to-end latency.
+The smoke workflow uses shortened parameters; do not treat smoke scores as a baseline.
 No optimization or performance claims until repeatable measurements exist.
 
 ## Local storage benchmarks
@@ -33,3 +33,13 @@ end-to-end CAS workload, not simulated here.
 
 Initial protocol smoke #1 and full/parser CI #246 passed at c0fbf0c after
 retrying transient Maven Central HTTP 429 errors.
+
+## Full baseline workflow
+
+The JMH baseline workflow runs all 28 parameter combinations with two forks,
+three warmup and five measurement iterations, one worker, and GC profiling.
+It retains raw JSON, console output and host/JVM/filesystem metadata. The
+coverage gate checks expected parameters, finite timings and allocation metrics.
+The hosted runner provides an exploratory baseline only; repeat on a dedicated
+host before making regression thresholds or deployment decisions. No production
+SLA is inferred. The storage workload uses the runner workspace filesystem.
