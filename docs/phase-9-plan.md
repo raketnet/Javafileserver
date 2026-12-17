@@ -49,3 +49,10 @@ Document raw and summarized results, environment and limitations. All existing
 functional/security tests must remain green. Changes must preserve tenant
 isolation, durability and bounded resources. Record unqualified capabilities
 rather than claiming production readiness from a passing benchmark.
+
+## Initial benchmark implementation
+
+The opt-in riddler-benchmarks module measures RDP1 encoding/decoding,
+response JSON and SHA-256 digest reuse. See [benchmark guide](benchmarks.md).
+A forked CI smoke run checks the executable harness; measured baselines and
+remaining architecture debt review are still open.

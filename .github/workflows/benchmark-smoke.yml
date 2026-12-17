@@ -1,0 +1,34 @@
+name: JMH benchmark smoke
+on:
+  push:
+    branches: [phase-9-performance-readiness]
+    paths:
+      - 'riddler-benchmarks/**'
+      - 'riddler-parser-protocol/**'
+      - 'pom.xml'
+      - '.github/workflows/benchmark-smoke.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - run: mvn -B -Pbenchmarks -pl riddler-benchmarks -am clean verify
+      - name: Verify generated benchmarks and forked execution
+        run: |
+          JAR=riddler-benchmarks/target/riddler-benchmarks-3.0.0-SNAPSHOT-benchmarks.jar
+          java -jar "$JAR" -l
+          java -jar "$JAR" '.*ProtocolBenchmark.*' -f 1 -wi 1 -i 1 -w 200ms -r 200ms -foe true -prof gc -rf json -rff jmh-smoke.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jmh-smoke
+          path: jmh-smoke.json
+          if-no-files-found: error
