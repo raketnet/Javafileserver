@@ -6,6 +6,7 @@ on:
       - '.github/workflows/rest-pagination.yml'
       - 'benchmarks/rest/pagination.js'
       - 'benchmarks/rest/fixture-cursor.py'
+      - 'benchmarks/rest/test-fixture-cursor.py'
       - 'benchmarks/rest/seed-pagination.py'
   workflow_dispatch:
 permissions:
@@ -38,6 +39,7 @@ jobs:
       - uses: grafana/setup-k6-action@v1
         with:
           k6-version: '0.57.0'
+      - run: python3 benchmarks/rest/test-fixture-cursor.py
       - run: mvn -B -pl riddler-server -am clean package -DskipTests
       - name: Measure read-only metadata pagination
         shell: bash
