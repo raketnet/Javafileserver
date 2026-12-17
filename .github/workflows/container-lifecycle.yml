@@ -1,0 +1,91 @@
+name: Linux container lifecycle
+on:
+  push:
+    branches: [master, phase-9-performance-readiness]
+    paths:
+      - Dockerfile
+      - .dockerignore
+      - docker-compose.yml
+      - 'riddler-*/**'
+      - pom.xml
+      - '.github/workflows/container-lifecycle.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  lifecycle:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build runtime image
+        run: docker build -t riddler-ci:local .
+      - name: Verify restricted container lifecycle
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p container-results
+          docker volume create riddler-ci-data
+          start() {
+            docker run -d --name riddler-ci --network none --read-only \
+              --cap-drop ALL --security-opt no-new-privileges:true \
+              --tmpfs /tmp:rw,noexec,nosuid,nodev,size=128m,mode=1777 \
+              --memory 512m --cpus 2 --pids-limit 256 \
+              -v riddler-ci-data:/data \
+              -e SECURITY_MODE=development -e STORAGE_TYPE=filesystem riddler-ci:local
+          }
+          # Share only the target's network namespace; no published ports.
+          request() {
+            docker run --rm --network container:riddler-ci curlimages/curl:8.12.1 \
+              --max-time 10 -fsS "$@"
+          }
+          ready() {
+            for i in $(seq 1 60); do
+              test "$(docker inspect -f '{{.State.Running}}' riddler-ci)" = true
+              if request http://127.0.0.1:7070/health/ready; then return; fi
+              sleep 1
+            done
+            return 1
+          }
+          stop() {
+            docker stop -t 35 riddler-ci
+            test "$(docker inspect -f '{{.State.OOMKilled}}' riddler-ci)" = false
+            code=$(docker inspect -f '{{.State.ExitCode}}' riddler-ci)
+            test "$code" = 0 || test "$code" = 143
+            docker logs riddler-ci >>container-results/server.log 2>&1
+            docker rm riddler-ci
+          }
+          docker pull curlimages/curl:8.12.1
+          start
+          ready
+          test "$(docker exec riddler-ci id -u)" = 10001
+          test "$(docker exec riddler-ci id -g)" = 10001
+          docker exec riddler-ci sh -c 'grep -Eq "^CapEff:[[:space:]]+0+$" /proc/1/status && grep -Eq "^NoNewPrivs:[[:space:]]+1$" /proc/1/status'
+          test "$(docker inspect -f '{{.HostConfig.ReadonlyRootfs}}' riddler-ci)" = true
+          test -z "$(docker port riddler-ci)"
+          docker exec riddler-ci sh -c 'test -w /data && test ! -w /app'
+          base=http://127.0.0.1:7070/api/v1/files
+          payload='persistent-container-fixture'
+          record=$(request -F "file=$payload;filename=fixture.txt" "$base")
+          id=$(printf '%s' "$record" | python3 -c 'import json,sys,uuid; print(uuid.UUID(json.load(sys.stdin)["id"]))')
+          test "$(request "$base/$id")" = "$payload"
+          stop
+          start
+          ready
+          test "$(request "$base/$id")" = "$payload"
+          request -X DELETE "$base/$id"
+          test "$(request "$base")" = '[]'
+          stop
+          echo 'Restricted runtime, restart persistence and SIGTERM verified' | tee container-results/summary.txt
+      - name: Cleanup and collect logs
+        if: always()
+        run: |
+          mkdir -p container-results
+          docker logs riddler-ci >>container-results/server.log 2>&1 || true
+          docker rm -f riddler-ci || true
+          docker volume rm riddler-ci-data || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: container-lifecycle
+          path: container-results/
