@@ -5,6 +5,8 @@ on:
     paths:
       - 'riddler-benchmarks/**'
       - 'riddler-parser-protocol/**'
+      - 'riddler-storage-filesystem/**'
+      - 'riddler-core/**'
       - 'pom.xml'
       - '.github/workflows/benchmark-smoke.yml'
   workflow_dispatch:
@@ -26,7 +28,7 @@ jobs:
         run: |
           JAR=riddler-benchmarks/target/riddler-benchmarks-3.0.0-SNAPSHOT-benchmarks.jar
           java -jar "$JAR" -l
-          java -jar "$JAR" '.*ProtocolBenchmark.*' -f 1 -wi 1 -i 1 -w 200ms -r 200ms -foe true -prof gc -rf json -rff jmh-smoke.json
+          java -jar "$JAR" '.*(ProtocolBenchmark|FilesystemBenchmark).*' -f 1 -wi 1 -i 1 -w 200ms -r 200ms -foe true -prof gc -rf json -rff jmh-smoke.json
       - uses: actions/upload-artifact@v4
         with:
           name: jmh-smoke

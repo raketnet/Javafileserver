@@ -17,3 +17,19 @@ Results are microseconds per operation and GC profiler allocation metrics.
 They do not measure disk, database, network, container or end-to-end latency.
 CI uses shortened smoke parameters only; do not treat smoke scores as a baseline.
 No optimization or performance claims until repeatable measurements exist.
+
+## Local storage benchmarks
+
+FilesystemBenchmark uses the real FilesystemBlobStore, UploadPolicy and
+StorageUtil. The fixture owns a private temporary directory per worker.
+Read and verification repeatedly access one blob (warm-cache workload).
+Publish-and-delete includes hashing, staging, hard-link publication, file
+and directory fsync, plus durable deletion; it is not upload-only latency.
+Bounded copy uses a null sink to isolate stream wrapper cost. The temporary
+filesystem is host-dependent; record its mount type and device, and select
+an explicit java.io.tmpdir on a provisioned benchmark host. Never compare
+CI smoke timings with production disk throughput. Deduplication remains an
+end-to-end CAS workload, not simulated here.
+
+Initial protocol smoke #1 and full/parser CI #246 passed at c0fbf0c after
+retrying transient Maven Central HTTP 429 errors.
