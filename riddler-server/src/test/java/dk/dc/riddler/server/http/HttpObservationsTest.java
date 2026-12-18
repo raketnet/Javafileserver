@@ -1,0 +1,76 @@
+package dk.dc.riddler.server.http;
+
+import dk.dc.riddler.core.HttpTelemetry;
+import io.javalin.Javalin;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class HttpObservationsTest {
+    private record Observation(HttpTelemetry.Operation operation,
+                               HttpTelemetry.Status status, long nanos) {}
+
+    @Test
+    void balancesRequestsAndUsesBoundedCategoriesForSuccessAndErrors() throws Exception {
+        var active = new AtomicInteger();
+        var completed = new LinkedBlockingQueue<Observation>();
+        HttpTelemetry telemetry = new HttpTelemetry() {
+            public void started() { active.incrementAndGet(); }
+            public void completed(Operation operation, Status status, long nanos) {
+                active.decrementAndGet();
+                completed.add(new Observation(operation, status, nanos));
+            }
+        };
+        var app = Javalin.create(c -> {
+            HttpObservations.register(c, telemetry);
+            c.routes.get("/api/v1/files/{id}", ctx -> ctx.result("ok"));
+            c.routes.get("/api/v1/files/{id}/metadata", ctx -> {
+                throw new IllegalArgumentException("invalid");
+            });
+            c.routes.get("/api/v1/files", ctx -> {
+                throw new IllegalStateException("failure");
+            });
+            new ExceptionMapper().register(c);
+        });
+        app.start("127.0.0.1", 0);
+        try (var client = HttpClient.newHttpClient()) {
+            String base = "http://127.0.0.1:" + app.port();
+            assertRequest(client, base + "/api/v1/files/unique-id", 200,
+                    HttpTelemetry.Operation.DOWNLOAD, HttpTelemetry.Status.SUCCESS, completed, active);
+            assertRequest(client, base + "/api/v1/files/unique-id/metadata", 400,
+                    HttpTelemetry.Operation.METADATA, HttpTelemetry.Status.CLIENT_ERROR, completed, active);
+            assertRequest(client, base + "/api/v1/files", 500,
+                    HttpTelemetry.Operation.LIST, HttpTelemetry.Status.SERVER_ERROR, completed, active);
+        } finally {
+            app.stop();
+        }
+    }
+
+    private static void assertRequest(HttpClient client, String url, int code,
+                                      HttpTelemetry.Operation operation, HttpTelemetry.Status status,
+                                      LinkedBlockingQueue<Observation> completed,
+                                      AtomicInteger active) throws Exception {
+        var request = HttpRequest.newBuilder(URI.create(url)).GET().build();
+        assertEquals(code, client.send(request, HttpResponse.BodyHandlers.discarding()).statusCode());
+        var observation = completed.poll(5, TimeUnit.SECONDS);
+        assertNotNull(observation, "Missing completion observation");
+        assertEquals(operation, observation.operation());
+        assertEquals(status, observation.status());
+        assertTrue(observation.nanos() >= 0);
+        assertEquals(0, active.get());
+        assertTrue(completed.isEmpty());
+    }
+
+    @Test
+    void unknownPathsNeverBecomeMetricCategories() {
+        assertEquals(HttpTelemetry.Operation.OTHER, HttpObservations.operation("GET", "/secret/file"));
+        assertEquals(HttpTelemetry.Operation.OTHER, HttpObservations.operation("GET", null));
+    }
+}
