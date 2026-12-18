@@ -8,7 +8,17 @@ public final class Application {
     private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(Application.class);
     private Application() {}
 
+    private static void configureJul() throws java.io.IOException {
+        if (System.getProperty("java.util.logging.config.file") != null
+                || System.getProperty("java.util.logging.config.class") != null) return;
+        try (var input = Application.class.getResourceAsStream("/riddler-logging.properties")) {
+            if (input == null) throw new java.io.IOException("Missing bundled logging configuration");
+            java.util.logging.LogManager.getLogManager().readConfiguration(input);
+        }
+    }
+
     public static void main(String[] args) throws Exception {
+        configureJul();
         var config = ServerConfig.fromEnvironment(System.getenv());
         var registry = StorageRegistry.discover(Application.class.getClassLoader());
         var server = ServerLifecycle.start(config, registry);
