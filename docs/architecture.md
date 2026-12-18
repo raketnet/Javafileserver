@@ -135,3 +135,21 @@ an unversioned bucket and explicit single-host ownership. CLEANED identities
 remain durable for repeated late-write reconciliation. This is not a distributed
 coordinator or HA design. See [ADR 0005](adr/0005-s3-blob-storage.md) and
 [phase 6 review](phase-6-review.md).
+
+## Release architecture freeze
+
+Static review of ServerLifecycle, CasRuntime and HttpTelemetry confirms the
+intended ownership direction: HTTP stops before storage; maintenance workers
+stop before coordinator drain; the composition root owns metrics resources.
+A worker stop failure prevents coordinator release. A failed HTTP stop prevents
+storage closure. These are source-level observations, not proof of behavior
+under load or every failure path. Retain the existing retry and ownership
+semantics rather than refactoring the lifecycle without regression execution.
+
+The release follow-up adds only HTTP-boundary diagnostic throttling, process
+entrypoint logging and deployment tooling. No public storage contract, schema,
+provider SPI or dependency change is intended. Keep the existing ArchUnit
+suite as a mandatory release gate. Review the final diff and run all rules
+before tagging a release. The target shutdown budget, third-party logging,
+startup cleanup failures and concurrent drain remain qualification items.
+See [release readiness](release-readiness.md).

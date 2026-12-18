@@ -198,3 +198,20 @@ vulnerabilities. SeaweedFS 4.57 still reports 33 findings (12 medium, 12 low,
 9 unknown); development/test use only pending image remediation and review.
 First-party licensing, shaded artifact inventory and production supply-chain
 qualification remain separate gates.
+
+## Release readiness — static checkpoint
+
+The parent POM on the release-readiness-offline branch retains Java 21,
+Netty 4.1.137.Final, Jackson 2.18.11, PostgreSQL JDBC 42.7.12 and
+SLF4J 2.0.20; the server declares Javalin 7.3.0. These are declared versions,
+not a newly resolved transitive inventory. No speculative dependency upgrades
+are made while builds are suspended. The existing dependency-review workflow
+already generates aggregate CycloneDX, runtime dependency tree and scanner
+reports; do not run it until compute is available.
+
+Release acceptance requires review of the exact artifact, including shaded
+resources, container base digest, all runtime licenses and notices, and
+current vulnerability results. First-party license selection remains an
+owner decision. SeaweedFS is not a production-approved distribution image.
+Use the artifact inventory helper for a local, prebuilt JAR; it does not
+replace a resolved SBOM or a vulnerability scan.

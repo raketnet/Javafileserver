@@ -9,6 +9,11 @@ import org.slf4j.LoggerFactory;
 import java.util.Map;
 
 public final class ExceptionMapper {
+    private static final org.slf4j.Logger LOG = LoggerFactory.getLogger(ExceptionMapper.class);
+    private final FailureLogLimiter failureLogs = new FailureLogLimiter(System::nanoTime,
+            () -> LOG.error("Request failed (details suppressed)"),
+            count -> LOG.warn("Repeated request failures suppressed={}", count));
+
     public void register(JavalinConfig config) {
         config.routes.exception(RequestRateException.class,
                 (e, ctx) -> ctx.status(429).header("Retry-After", "1").json(Map.of("error", "Request rate exceeded")));
@@ -31,7 +36,7 @@ public final class ExceptionMapper {
                 (e, ctx) -> ctx.status(400).json(Map.of("error",
                         "Invalid request")));
         config.routes.exception(Exception.class, (e, ctx) -> {
-            LoggerFactory.getLogger(ExceptionMapper.class).error("Request failed (details suppressed)");
+            failureLogs.record();
             ctx.status(500).json(Map.of("error", "Internal server error"));
         });
     }
