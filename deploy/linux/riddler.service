@@ -1,0 +1,33 @@
+[Unit]
+Description=Riddler file storage
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=riddler
+Group=riddler
+EnvironmentFile=/etc/riddler/server.env
+WorkingDirectory=/var/lib/riddler
+ExecStart=/usr/bin/java -jar /opt/riddler/current/riddler-server.jar
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=180s
+UMask=0027
+StateDirectory=riddler
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+ReadWritePaths=/var/lib/riddler
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
