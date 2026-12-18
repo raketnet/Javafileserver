@@ -108,3 +108,10 @@ Example PromQL (single local scrape target):
 Keep export opt-in and loopback-only. Do not interpret absence of errors
 during a zero-traffic window as a successful request rate. No new framework,
 global registry, remote exposure or production SLA is introduced.
+
+Additional regression tests at cb37a54 cover byte-identical 128 KiB streamed
+responses, balanced active observations and exceptions from both telemetry
+callbacks without changing successful or mapped-error HTTP responses.
+CI verification of these additional cases is pending. The tests do not
+establish network delivery timing or prove recovery from arbitrary sink
+state corruption.
