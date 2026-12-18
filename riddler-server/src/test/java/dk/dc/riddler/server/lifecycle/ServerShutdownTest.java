@@ -22,6 +22,27 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class ServerShutdownTest {
     @Test
+    void failedHttpCleanupRetainsStorageOwnership() {
+        var closes = new AtomicInteger();
+        var startup = new IllegalStateException("Startup failed");
+        var stop = new IllegalStateException("HTTP stop failed");
+        ServerLifecycle.cleanupFailedStartup(() -> { throw stop; },
+                closeTrackingStorage(closes, false), startup);
+        assertEquals(0, closes.get());
+        assertArrayEquals(new Throwable[]{stop}, startup.getSuppressed());
+    }
+
+    @Test
+    void failedStorageCleanupPreservesStartupFailure() {
+        var closes = new AtomicInteger();
+        var startup = new IllegalStateException("Startup failed");
+        ServerLifecycle.cleanupFailedStartup(() -> {}, closeTrackingStorage(closes, true), startup);
+        assertEquals(1, closes.get());
+        assertEquals(1, startup.getSuppressed().length);
+        assertInstanceOf(java.io.IOException.class, startup.getSuppressed()[0]);
+    }
+
+    @Test
     void failedStartupClosesStorage() throws Exception {
         var closes = new AtomicInteger();
         var storage = closeTrackingStorage(closes, false);
