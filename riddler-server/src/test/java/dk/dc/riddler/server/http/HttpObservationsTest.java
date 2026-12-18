@@ -69,6 +69,61 @@ class HttpObservationsTest {
     }
 
     @Test
+    void concurrentRequestsRemainActiveUntilHandlersFinish() throws Exception {
+        int count = 4;
+        var active = new AtomicInteger();
+        var entered = new java.util.concurrent.CountDownLatch(count);
+        var release = new java.util.concurrent.CountDownLatch(1);
+        var completed = new LinkedBlockingQueue<Observation>();
+        HttpTelemetry telemetry = new HttpTelemetry() {
+            public void started() { active.incrementAndGet(); }
+            public void completed(Operation operation, Status status, long nanos) {
+                active.decrementAndGet();
+                completed.add(new Observation(operation, status, nanos));
+            }
+        };
+        var app = Javalin.create(c -> {
+            HttpObservations.register(c, telemetry);
+            c.routes.get("/api/v1/files/{id}", ctx -> {
+                entered.countDown();
+                if (!release.await(10, TimeUnit.SECONDS)) {
+                    throw new IllegalStateException("Test release timed out");
+                }
+                ctx.result("ok");
+            });
+        });
+        app.start("127.0.0.1", 0);
+        var client = HttpClient.newHttpClient();
+        try {
+            var requests = new java.util.ArrayList<java.util.concurrent.CompletableFuture<HttpResponse<Void>>>();
+            for (int i = 0; i < count; i++) {
+                var request = HttpRequest.newBuilder(URI.create(
+                        "http://127.0.0.1:" + app.port() + "/api/v1/files/" + i))
+                        .timeout(java.time.Duration.ofSeconds(15)).GET().build();
+                requests.add(client.sendAsync(request, HttpResponse.BodyHandlers.discarding()));
+            }
+            assertTrue(entered.await(5, TimeUnit.SECONDS), "Handlers did not overlap");
+            assertEquals(count, active.get());
+            assertTrue(completed.isEmpty());
+            release.countDown();
+            for (var request : requests) {
+                assertEquals(200, request.get(10, TimeUnit.SECONDS).statusCode());
+            }
+            for (int i = 0; i < count; i++) {
+                var observation = completed.poll(5, TimeUnit.SECONDS);
+                assertNotNull(observation);
+                assertEquals(HttpTelemetry.Operation.DOWNLOAD, observation.operation());
+                assertEquals(HttpTelemetry.Status.SUCCESS, observation.status());
+            }
+            assertEquals(0, active.get());
+            assertTrue(completed.isEmpty());
+        } finally {
+            release.countDown();
+            try { client.close(); } finally { app.stop(); }
+        }
+    }
+
+    @Test
     void unknownPathsNeverBecomeMetricCategories() {
         assertEquals(HttpTelemetry.Operation.OTHER, HttpObservations.operation("GET", "/secret/file"));
         assertEquals(HttpTelemetry.Operation.OTHER, HttpObservations.operation("GET", null));
