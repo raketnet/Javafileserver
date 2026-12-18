@@ -112,6 +112,71 @@ class HttpIntegrationTest {
         }
     }
 
+    @Test void casMetricsAndDatabaseConnectionsAreReleasedAcrossRestarts() throws Exception {
+        try (var db = new org.testcontainers.containers.PostgreSQLContainer<>("postgres:17")) {
+            db.start();
+            int metricsPort;
+            try (var socket = new java.net.ServerSocket(0, 1, java.net.InetAddress.getByName("127.0.0.1"))) {
+                metricsPort = socket.getLocalPort();
+            }
+            var settings = new StorageConfiguration(Map.of(
+                    "STORAGE_PATH", root.toString(), "MAX_UPLOAD_BYTES", "3",
+                    "DB_URL", db.getJdbcUrl(), "DB_USER", db.getUsername(),
+                    "DB_PASSWORD", db.getPassword(), "CAS_SINGLE_HOST", "true",
+                    "CAS_TENANT_ID", java.util.UUID.randomUUID().toString(),
+                    "CAS_METRICS_PORT", Integer.toString(metricsPort)));
+            var config = new ServerConfig(0, 3, "cas", settings,
+                    dk.dc.riddler.server.config.SecuritySettings.developmentOnly());
+            var registry = StorageRegistry.discover(getClass().getClassLoader());
+            dk.dc.riddler.composed.CasStorageProvider.initialize(settings);
+            try (var observer = java.sql.DriverManager.getConnection(
+                    db.getJdbcUrl(), db.getUsername(), db.getPassword());
+                 var client = HttpClient.newHttpClient()) {
+                int baseline = databaseSessions(observer);
+                String location = null;
+                String metrics = "http://127.0.0.1:" + metricsPort + "/metrics";
+                for (int cycle = 0; cycle < 3; cycle++) {
+                    try (var server = ServerLifecycle.start(config, registry)) {
+                        String base = "http://127.0.0.1:" + server.port();
+                        assertEquals(200, get(client, base + "/health/ready").statusCode());
+                        if (location == null) {
+                            var response = upload(client, base, "abc");
+                            assertEquals(201, response.statusCode());
+                            location = response.headers().firstValue("Location").orElseThrow();
+                        }
+                        assertEquals("abc", get(client, base + location).body());
+                        var scrape = get(client, metrics);
+                        assertEquals(200, scrape.statusCode());
+                        assertTrue(scrape.body().contains("jvm_memory_used_bytes"));
+                        assertTrue(scrape.body().contains("riddler_http_request_duration_seconds"));
+                    }
+                    long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(5);
+                    int sessions;
+                    do {
+                        sessions = databaseSessions(observer);
+                        if (sessions <= baseline) break;
+                        Thread.sleep(25);
+                    } while (System.nanoTime() < deadline);
+                    assertTrue(sessions <= baseline, "Database sessions retained after shutdown");
+                    assertThrows(java.io.IOException.class, () -> {
+                        try (var socket = new java.net.Socket()) {
+                            socket.connect(new java.net.InetSocketAddress("127.0.0.1", metricsPort), 1000);
+                        }
+                    }, "Metrics listener remained open");
+                }
+            }
+        }
+    }
+
+    private int databaseSessions(java.sql.Connection observer) throws Exception {
+        try (var statement = observer.createStatement();
+             var rows = statement.executeQuery(
+                     "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid()")) {
+            assertTrue(rows.next());
+            return rows.getInt(1);
+        }
+    }
+
     private void awaitBlobCount(long expected) throws Exception {
         long deadline=System.nanoTime()+java.util.concurrent.TimeUnit.SECONDS.toNanos(10);
         long count;
