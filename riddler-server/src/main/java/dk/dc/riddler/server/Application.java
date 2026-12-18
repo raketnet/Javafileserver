@@ -17,7 +17,16 @@ public final class Application {
         }
     }
 
-    public static void main(String[] args) throws Exception {
+    public static void main(String[] args) {
+        try {
+            start();
+        } catch (Exception failure) {
+            LOG.error("Riddler startup failed (details suppressed)");
+            System.exit(1);
+        }
+    }
+
+    private static void start() throws Exception {
         configureJul();
         var config = ServerConfig.fromEnvironment(System.getenv());
         var registry = StorageRegistry.discover(Application.class.getClassLoader());
