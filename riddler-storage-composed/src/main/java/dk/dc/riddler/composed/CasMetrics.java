@@ -126,7 +126,7 @@ final class CasMetrics implements AutoCloseable {
     }
     private static void safely(Runnable action) {
         try { action.run(); }
-        catch(RuntimeException e) { LOG.log(System.Logger.Level.WARNING,"Metrics recording failed",e); }
+        catch(RuntimeException e) { LOG.log(System.Logger.Level.WARNING,"Metrics recording failed (details suppressed)"); }
     }
     @Override public void close() { registry.close(); }
 }
