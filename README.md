@@ -137,6 +137,7 @@ be qualified before untrusted exposure. See [security deployment](docs/security-
 | GET | /health/ready | Development only |
 | POST | /api/v1/files | files:write |
 | GET | /api/v1/files?limit=20&offset=0 | files:read |
+| GET | /api/v1/files/page?limit=20 | files:read (CAS/CAS-S3) |
 | GET | /api/v1/files/{id}/metadata | files:read |
 | GET | /api/v1/files/{id} | files:read |
 | DELETE | /api/v1/files/{id} | files:delete |
@@ -249,6 +250,7 @@ and [content processing design](docs/phase-8-plan.md).
 | DB_USER / DB_PASSWORD | riddler / riddler (Compose password: local-dev-only) |
 | JWT_ISSUER / JWT_AUDIENCE / JWT_JWKS_URI | Required in JWT mode |
 | CAS_TENANT_ID | Stable UUID required for CAS |
+| CAS_METRICS_PORT | 0 (disabled); optional local diagnostics port |
 | CAS_SINGLE_HOST | false; must explicitly enable CAS |
 | COMPOSED_SINGLE_HOST | false; must explicitly enable composed |
 | CAS_S3_SINGLE_HOST | false; must explicitly enable CAS-S3 |
@@ -258,6 +260,8 @@ metrics, S3 settings and remote reconciliation. Use dedicated deployment
 credentials instead of the development defaults.
 
 ## Operations and documentation
+
+- [Deployment and operations](docs/deployment-operations.md) and [CAS metrics](docs/cas-metrics.md)
 
 - [Architecture](docs/architecture.md) and [storage contract](docs/storage-contract.md)
 - [Composed storage](docs/composed-storage.md), [CAS storage](docs/cas-storage.md),
