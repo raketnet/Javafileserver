@@ -22,6 +22,50 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class ServerShutdownTest {
     @Test
+    void failedStartupClosesStorage() throws Exception {
+        var closes = new AtomicInteger();
+        var storage = closeTrackingStorage(closes, false);
+        try (var occupied = new java.net.ServerSocket(0, 1, java.net.InetAddress.getByName("127.0.0.1"))) {
+            var config = new ServerConfig(occupied.getLocalPort(), 1024, "test",
+                    new StorageConfiguration(Map.of()), SecuritySettings.developmentOnly());
+            assertThrows(Exception.class, () -> ServerLifecycle.start(config, registryFor(storage)));
+            assertEquals(1, closes.get(), "Failed startup must release storage");
+        }
+    }
+
+    @Test
+    void failedStorageCloseCanBeRetried() throws Exception {
+        var closes = new AtomicInteger();
+        var config = new ServerConfig(0, 1024, "test",
+                new StorageConfiguration(Map.of()), SecuritySettings.developmentOnly());
+        try (var server = ServerLifecycle.start(config, registryFor(closeTrackingStorage(closes, true)))) {
+            assertThrows(java.io.IOException.class, server::close);
+            assertEquals(1, closes.get());
+            server.close();
+            server.close();
+            assertEquals(2, closes.get(), "Successful retry must make subsequent close idempotent");
+        }
+    }
+
+    private static FileStorage closeTrackingStorage(AtomicInteger closes, boolean failFirst) {
+        return (FileStorage) Proxy.newProxyInstance(
+                FileStorage.class.getClassLoader(), new Class<?>[]{FileStorage.class},
+                (proxy, method, args) -> {
+                    if (!method.getName().equals("close")) throw new AssertionError(method.getName());
+                    if (closes.incrementAndGet() == 1 && failFirst)
+                        throw new java.io.IOException("Simulated storage drain failure");
+                    return null;
+                });
+    }
+
+    private static StorageRegistry registryFor(FileStorage storage) {
+        return new StorageRegistry(List.of(new StorageProvider() {
+            public String id() { return "test"; }
+            public FileStorage open(StorageConfiguration configuration) { return storage; }
+        }));
+    }
+
+    @Test
     void shutdownDoesNotCloseStorageDuringActiveRequest() throws Exception {
         var entered = new CountDownLatch(1);
         var release = new CountDownLatch(1);
