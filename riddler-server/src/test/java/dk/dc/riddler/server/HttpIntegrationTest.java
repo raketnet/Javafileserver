@@ -136,6 +136,8 @@ class HttpIntegrationTest {
                 String location = null;
                 String metrics = "http://127.0.0.1:" + metricsPort + "/metrics";
                 for (int cycle = 0; cycle < 3; cycle++) {
+                    var existingThreads = Thread.getAllStackTraces().keySet();
+                    java.util.List<Thread> ownedWorkers;
                     try (var server = ServerLifecycle.start(config, registry)) {
                         String base = "http://127.0.0.1:" + server.port();
                         assertEquals(200, get(client, base + "/health/ready").statusCode());
@@ -149,6 +151,15 @@ class HttpIntegrationTest {
                         assertEquals(200, scrape.statusCode());
                         assertTrue(scrape.body().contains("jvm_memory_used_bytes"));
                         assertTrue(scrape.body().contains("riddler_http_request_duration_seconds"));
+                        ownedWorkers = Thread.getAllStackTraces().keySet().stream()
+                                .filter(thread -> !existingThreads.contains(thread))
+                                .filter(thread -> thread.getName().equals("riddler-cas-gc"))
+                                .toList();
+                        assertEquals(1, ownedWorkers.size(), "Expected one local CAS cleanup worker");
+                    }
+                    for (var worker : ownedWorkers) {
+                        worker.join(5000);
+                        assertFalse(worker.isAlive(), "CAS cleanup worker retained after shutdown");
                     }
                     long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(5);
                     int sessions;
