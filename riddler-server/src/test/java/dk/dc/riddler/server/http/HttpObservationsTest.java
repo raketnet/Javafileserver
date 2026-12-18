@@ -178,6 +178,80 @@ class HttpObservationsTest {
     }
 
     @Test
+    void streamingResponsePreservesBytesAndCompletesObservation() throws Exception {
+        byte[] payload = new byte[128 * 1024];
+        new java.util.Random(42).nextBytes(payload);
+        var active = new AtomicInteger();
+        var completed = new LinkedBlockingQueue<Observation>();
+        HttpTelemetry telemetry = new HttpTelemetry() {
+            public void started() { active.incrementAndGet(); }
+            public void completed(Operation operation, Status status, long nanos) {
+                active.decrementAndGet();
+                completed.add(new Observation(operation, status, nanos));
+            }
+        };
+        var app = Javalin.create(c -> {
+            HttpObservations.register(c, telemetry);
+            c.routes.get("/api/v1/files/{id}", ctx ->
+                    ctx.result(new java.io.ByteArrayInputStream(payload)));
+        });
+        app.start("127.0.0.1", 0);
+        try (var client = HttpClient.newHttpClient()) {
+            var request = HttpRequest.newBuilder(URI.create(
+                    "http://127.0.0.1:" + app.port() + "/api/v1/files/stream"))
+                    .timeout(java.time.Duration.ofSeconds(10)).GET().build();
+            var response = client.send(request, HttpResponse.BodyHandlers.ofByteArray());
+            assertEquals(200, response.statusCode());
+            assertArrayEquals(payload, response.body());
+            var observation = completed.poll(5, TimeUnit.SECONDS);
+            assertNotNull(observation);
+            assertEquals(HttpTelemetry.Operation.DOWNLOAD, observation.operation());
+            assertEquals(HttpTelemetry.Status.SUCCESS, observation.status());
+            assertEquals(0, active.get());
+            assertTrue(completed.isEmpty());
+        } finally { app.stop(); }
+    }
+
+    @Test
+    void telemetryExceptionsDoNotChangeResponse() throws Exception {
+        var starts = new AtomicInteger();
+        var completions = new LinkedBlockingQueue<HttpTelemetry.Status>();
+        HttpTelemetry telemetry = new HttpTelemetry() {
+            public void started() {
+                starts.incrementAndGet();
+                throw new IllegalStateException("telemetry unavailable");
+            }
+            public void completed(Operation operation, Status status, long nanos) {
+                completions.add(status);
+                throw new IllegalStateException("telemetry unavailable");
+            }
+        };
+        var app = Javalin.create(c -> {
+            HttpObservations.register(c, telemetry);
+            c.routes.get("/api/v1/files", ctx -> ctx.result("ok"));
+            c.routes.get("/api/v1/files/{id}/metadata", ctx -> {
+                throw new IllegalArgumentException("invalid");
+            });
+            new ExceptionMapper().register(c);
+        });
+        app.start("127.0.0.1", 0);
+        try (var client = HttpClient.newHttpClient()) {
+            String base = "http://127.0.0.1:" + app.port();
+            var success = client.send(HttpRequest.newBuilder(URI.create(base + "/api/v1/files"))
+                    .timeout(java.time.Duration.ofSeconds(5)).GET().build(), HttpResponse.BodyHandlers.ofString());
+            assertEquals(200, success.statusCode());
+            assertEquals("ok", success.body());
+            assertEquals(HttpTelemetry.Status.SUCCESS, completions.poll(5, TimeUnit.SECONDS));
+            var failure = client.send(HttpRequest.newBuilder(URI.create(base + "/api/v1/files/test/metadata"))
+                    .timeout(java.time.Duration.ofSeconds(5)).GET().build(), HttpResponse.BodyHandlers.ofString());
+            assertEquals(400, failure.statusCode());
+            assertEquals(HttpTelemetry.Status.CLIENT_ERROR, completions.poll(5, TimeUnit.SECONDS));
+            assertEquals(2, starts.get());
+            assertTrue(completions.isEmpty());
+        } finally { app.stop(); }
+    }
+
+    @Test
     void unknownPathsNeverBecomeMetricCategories() {
         assertEquals(HttpTelemetry.Operation.OTHER, HttpObservations.operation("GET", "/secret/file"));
         assertEquals(HttpTelemetry.Operation.OTHER, HttpObservations.operation("GET", null));
