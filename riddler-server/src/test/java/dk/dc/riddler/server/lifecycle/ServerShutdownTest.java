@@ -1,0 +1,89 @@
+package dk.dc.riddler.server.lifecycle;
+
+import dk.dc.riddler.core.FileStorage;
+import dk.dc.riddler.server.config.SecuritySettings;
+import dk.dc.riddler.server.config.ServerConfig;
+import dk.dc.riddler.spi.StorageConfiguration;
+import dk.dc.riddler.spi.StorageProvider;
+import dk.dc.riddler.spi.StorageRegistry;
+import java.lang.reflect.Proxy;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.*;
+
+class ServerShutdownTest {
+    @Test
+    void shutdownDoesNotCloseStorageDuringActiveRequest() throws Exception {
+        var entered = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        var shutdownStarted = new CountDownLatch(1);
+        var inStorage = new AtomicBoolean();
+        var prematureClose = new AtomicBoolean();
+        var closes = new AtomicInteger();
+        var storage = (FileStorage) Proxy.newProxyInstance(
+                FileStorage.class.getClassLoader(), new Class<?>[]{FileStorage.class},
+                (proxy, method, args) -> {
+                    return switch (method.getName()) {
+                        case "list" -> {
+                            inStorage.set(true);
+                            entered.countDown();
+                            try {
+                                if (!release.await(10, TimeUnit.SECONDS))
+                                    throw new java.io.IOException("Test release timed out");
+                                yield List.of();
+                            } finally {
+                                inStorage.set(false);
+                            }
+                        }
+                        case "close" -> {
+                            if (inStorage.get()) prematureClose.set(true);
+                            closes.incrementAndGet();
+                            yield null;
+                        }
+                        default -> throw new AssertionError(method.getName());
+                    };
+                });
+        var registry = new StorageRegistry(List.of(new StorageProvider() {
+            public String id() { return "test"; }
+            public FileStorage open(StorageConfiguration configuration) { return storage; }
+        }));
+        var config = new ServerConfig(0, 1024, "test",
+                new StorageConfiguration(Map.of()), SecuritySettings.developmentOnly());
+        try (var server = ServerLifecycle.start(config, registry);
+             var client = HttpClient.newHttpClient();
+             var executor = java.util.concurrent.Executors.newSingleThreadExecutor()) {
+            try {
+                var response = client.sendAsync(HttpRequest.newBuilder(URI.create(
+                        "http://127.0.0.1:" + server.port() + "/api/v1/files"))
+                        .timeout(java.time.Duration.ofSeconds(15)).GET().build(),
+                        HttpResponse.BodyHandlers.discarding());
+                assertTrue(entered.await(5, TimeUnit.SECONDS));
+                var shutdown = executor.submit(() -> {
+                    shutdownStarted.countDown();
+                    server.close();
+                    return null;
+                });
+                assertTrue(shutdownStarted.await(5, TimeUnit.SECONDS));
+                release.countDown();
+                shutdown.get(15, TimeUnit.SECONDS);
+                assertFalse(prematureClose.get(), "Storage closed while a request was using it");
+                assertEquals(1, closes.get());
+                server.close();
+                assertEquals(1, closes.get(), "Repeated close must be idempotent");
+                // Shutdown may close the transport; this test asserts resource ordering.
+                response.handle((result, failure) -> null).get(5, TimeUnit.SECONDS);
+            } finally {
+                release.countDown();
+            }
+        }
+    }
+}
