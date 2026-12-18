@@ -32,6 +32,29 @@ paths:
         '201': {description: Created}
         '400': {description: Invalid upload}
         '413': {description: Upload exceeds configured size limit}
+  /api/v1/files/page:
+    get:
+      summary: List files using a forward cursor (CAS profiles)
+      description: Ordered by creation time descending and UUID ascending. Not a snapshot. A full page may lead to a final empty page. Existing offset endpoint is unchanged.
+      parameters:
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 50}}
+        - {name: cursor, in: query, schema: {type: string, minLength: 39, maxLength: 39}}
+      responses:
+        '200':
+          description: Cursor page
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [files]
+                properties:
+                  files: {type: array, items: {type: object}}
+                  nextCursor: {type: string, nullable: true}
+        '400': {description: Invalid cursor or limit}
+        '401': {description: Authentication required in JWT mode}
+        '403': {description: Read permission or tenant denied}
+        '429': {description: Rate limited}
+        '501': {description: Storage does not support cursor pagination}
   /api/v1/files/{id}:
     parameters:
       - {name: id, in: path, required: true, schema: {type: string, format: uuid}}

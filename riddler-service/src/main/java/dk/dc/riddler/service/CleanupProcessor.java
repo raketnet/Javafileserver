@@ -72,7 +72,7 @@ final class CleanupProcessor {
                 ownership.check();
                 failed++;
                 System.getLogger(getClass().getName()).log(System.Logger.Level.WARNING,
-                        "CAS cleanup failed for physical generation " + cleanup.blobId(), failure);
+                        "CAS cleanup failed (details suppressed)");
             }
         }
         return new GarbageCollector.Batch(completed,pinned,failed);

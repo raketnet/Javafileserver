@@ -2,9 +2,7 @@ package dk.dc.riddler.server.http;
 
 import dk.dc.riddler.service.security.SecuredFileService;
 import dk.dc.riddler.service.security.Permission;
-import dk.dc.riddler.service.UploadRequest;
 import io.javalin.config.JavalinConfig;
-import java.util.Map;
 import java.util.UUID;
 
 public final class SecuredFileController {
@@ -19,21 +17,17 @@ public final class SecuredFileController {
     public void register(JavalinConfig config) {
         config.routes.post("/api/v1/files", ctx -> {
             var identity=security.require(ctx,Permission.WRITE);
-            var upload = ctx.uploadedFile("file");
-            if (upload == null) {
-                ctx.status(400).json(Map.of("error", "Missing multipart file"));
-                return;
-            }
-            try (var in = upload.content()) {
-                var record = service.upload(identity,new UploadRequest(upload.filename(), upload.contentType(), in));
-                ctx.status(201).header("Location", "/api/v1/files/" + record.id()).json(record);
-            }
+            FileHttpResponses.upload(ctx, request -> service.upload(identity, request));
         });
         config.routes.get("/api/v1/files", ctx -> {
             var identity=security.require(ctx,Permission.READ);
             int limit = ctx.queryParamAsClass("limit", Integer.class).getOrDefault(50);
             int offset = ctx.queryParamAsClass("offset", Integer.class).getOrDefault(0);
             ctx.json(service.list(identity,limit, offset));
+        });
+        config.routes.get("/api/v1/files/page", ctx -> {
+            var identity=security.require(ctx,Permission.READ);
+            FileHttpResponses.page(ctx, service.supportsFilePages(), (cursor, limit) -> service.listAfter(identity, cursor, limit));
         });
         config.routes.get("/api/v1/files/{id}/metadata", ctx -> {
             var identity=security.require(ctx,Permission.READ);
@@ -46,20 +40,7 @@ public final class SecuredFileController {
         });
         config.routes.get("/api/v1/files/{id}", ctx -> {
             var identity=security.require(ctx,Permission.READ);
-            var download = service.download(identity,UUID.fromString(ctx.pathParam("id")));
-            try {
-                ctx.contentType("application/octet-stream");
-                ctx.header("Content-Disposition", "attachment; filename=\"download\"");
-                ctx.header("X-Content-Type-Options", "nosniff");
-                ctx.result(download.content());
-            } catch (RuntimeException e) {
-                try {
-                    download.close();
-                } catch (Exception cleanup) {
-                    e.addSuppressed(cleanup);
-                }
-                throw e;
-            }
+            FileHttpResponses.download(ctx, service.download(identity, UUID.fromString(ctx.pathParam("id"))));
         });
         config.routes.delete("/api/v1/files/{id}", ctx -> {
             var identity=security.require(ctx,Permission.DELETE);

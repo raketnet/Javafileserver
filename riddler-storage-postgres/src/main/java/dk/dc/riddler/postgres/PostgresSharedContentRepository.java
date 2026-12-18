@@ -12,7 +12,7 @@ import java.sql.*;
 import java.util.*;
 
 /** Transactional CAS catalog. All writers take the same short-lived transaction lock. */
-public final class PostgresSharedContentRepository implements SharedContentRepository, CleanedGenerationCatalog {
+public final class PostgresSharedContentRepository implements SharedContentRepository, CleanedGenerationCatalog, SharedFilePageReader {
     private static final long MUTATION_LOCK = 0x524944444C455234L;
     private static final String RECEIPT = """
             SELECT o.*, b.blob_id,b.size_bytes,b.checksum
@@ -70,10 +70,22 @@ public final class PostgresSharedContentRepository implements SharedContentRepos
         T map(ResultSet r) throws SQLException;
     }
 
+    private Connection acquire() throws SQLException {
+        long start=System.nanoTime();
+        var outcome=CasTelemetry.Outcome.FAILURE;
+        try {
+            var connection=pool.getConnection();
+            outcome=CasTelemetry.Outcome.SUCCESS;
+            return connection;
+        } finally {
+            CasTelemetry.report(telemetry,CasTelemetry.Stage.DB_POOL_WAIT,outcome,start);
+        }
+    }
+
     private <T> T read(Work<T> work) throws IOException {
         long start=System.nanoTime();
         var outcome=CasTelemetry.Outcome.FAILURE;
-        try (var c = pool.getConnection()) {
+        try (var c = acquire()) {
             T result=work.run(c);
             outcome=CasTelemetry.Outcome.SUCCESS;
             return result;
@@ -85,7 +97,7 @@ public final class PostgresSharedContentRepository implements SharedContentRepos
     private <T> T mutate(Work<T> work) throws IOException {
         long start=System.nanoTime();
         var outcome=CasTelemetry.Outcome.FAILURE;
-        try (var c = pool.getConnection()) {
+        try (var c = acquire()) {
             c.setTransactionIsolation(Connection.TRANSACTION_READ_COMMITTED);
             c.setAutoCommit(false);
             try {
@@ -267,6 +279,19 @@ public final class PostgresSharedContentRepository implements SharedContentRepos
         if (limit < 0 || offset < 0) throw new IllegalArgumentException("Invalid pagination");
         return read(c -> query(c,VISIBLE+" WHERE o.state=\'PUBLISHED\' AND o.tenant_id=? ORDER BY o.created_at DESC,o.file_id LIMIT ? OFFSET ?",
                 PostgresSharedContentRepository::metadata,tenant.value(),limit,offset));
+    }
+
+    @Override public List<SharedFileMetadata> listAfter(TenantId tenant, FileCursor after, int limit) throws IOException {
+        Objects.requireNonNull(tenant,"tenant");
+        if(limit<1 || limit>10000) throw new IllegalArgumentException("Invalid cursor page size");
+        String prefix=VISIBLE+" WHERE o.state='PUBLISHED' AND o.tenant_id=?";
+        String suffix=" ORDER BY o.created_at DESC,o.file_id LIMIT ?";
+        if(after==null) return read(c -> query(c,prefix+suffix,
+                PostgresSharedContentRepository::metadata,tenant.value(),limit));
+        var timestamp=Timestamp.from(after.createdAt());
+        return read(c -> query(c,prefix+
+                " AND o.created_at<=? AND (o.created_at<? OR o.file_id>?)"+suffix,
+                PostgresSharedContentRepository::metadata,tenant.value(),timestamp,timestamp,after.fileId(),limit));
     }
 
     @Override public boolean detach(TenantId tenant,UUID file) throws IOException {

@@ -54,6 +54,29 @@ class DeduplicationCoordinatorTest {
         }
     }
 
+    @Test void adapterErrorDuringCloseRetainsOwnershipAndFailureState() throws Exception {
+        var failure = new AssertionError("Simulated adapter close error");
+        var ownershipCloses = new java.util.concurrent.atomic.AtomicInteger();
+        var owner = new StorageOwnership() {
+            public void ensureHeld() {}
+            public void close() { ownershipCloses.incrementAndGet(); }
+        };
+        try (var delegate = repository(); var blobs = new FilesystemBlobStore(root, 16)) {
+            var failing = (SharedContentRepository) java.lang.reflect.Proxy.newProxyInstance(
+                    SharedContentRepository.class.getClassLoader(),
+                    new Class<?>[]{SharedContentRepository.class}, (proxy, method, args) -> {
+                        if (method.getName().equals("close")) throw failure;
+                        try { return method.invoke(delegate, args); }
+                        catch (java.lang.reflect.InvocationTargetException e) { throw e.getCause(); }
+                    });
+            var coordinator = DeduplicationCoordinator.recoverAndOpen(tenant, failing, blobs, owner, 16);
+            assertSame(failure, assertThrows(AssertionError.class, coordinator::close));
+            var retry = assertThrows(java.io.IOException.class, coordinator::close);
+            assertSame(failure, retry.getCause().getCause());
+            assertEquals(0, ownershipCloses.get(), "Ownership must be retained after adapter failure");
+        }
+    }
+
     @Test void blockedUploadDoesNotBlockMetadataOrAnotherUpload() throws Exception {
         try(var c=open(); var executor=java.util.concurrent.Executors.newFixedThreadPool(2)) {
             var entered=new java.util.concurrent.CountDownLatch(1);

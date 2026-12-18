@@ -14,7 +14,7 @@ import java.util.*;
  * exclusively; publication, retirement and stream acquisition are serialized.
  * Physical stream reads occur outside the monitor.
  */
-public final class DeduplicationCoordinator implements FileStorage {
+public final class DeduplicationCoordinator implements FileStorage, FilePageReader {
     private final TenantId tenant;
     private final SharedContentRepository repository;
     private final BlobStore blobs;
@@ -27,6 +27,8 @@ public final class DeduplicationCoordinator implements FileStorage {
     private final CleanupProcessor cleanup;
     private volatile boolean closed;
     private volatile boolean draining;
+    // Lock order: shutdownMonitor -> coordinator -> admission.
+    // Never await upload permits while holding the coordinator monitor.
     private final Object shutdownMonitor = new Object();
     private IOException closeFailure;
 
@@ -133,6 +135,17 @@ public final class DeduplicationCoordinator implements FileStorage {
         return repository.find(tenant, id).map(SharedFileMetadata::toFileRecord);
     }
 
+    @Override public boolean supportsFilePages() {
+        return repository instanceof SharedFilePageReader;
+    }
+
+    @Override public synchronized List<FileRecord> listAfter(FileCursor after,int limit) throws IOException {
+        ensureOpen();
+        if(!(repository instanceof SharedFilePageReader reader))
+            throw new UnsupportedOperationException("Cursor pagination unavailable");
+        return reader.listAfter(tenant,after,limit).stream().map(SharedFileMetadata::toFileRecord).toList();
+    }
+
     @Override public synchronized List<FileRecord> list(int limit, int offset) throws IOException {
         ensureOpen();
         return repository.list(tenant, limit, offset).stream().map(SharedFileMetadata::toFileRecord).toList();
@@ -167,7 +180,11 @@ public final class DeduplicationCoordinator implements FileStorage {
         return new UploadCapacity(s.active(),s.reservedBytes(),s.accepting());
     }
 
-    /** Stop new uploads/readers and wait without holding the publication monitor. */
+    /**
+     * Stop new uploads/readers and drain active leases before releasing ownership.
+     * The timeout bounds lease waits, not monitor acquisition or adapter close calls.
+     * A failed drain retains ownership and can be retried.
+     */
     public void drainAndClose(java.time.Duration timeout) throws IOException {
         Objects.requireNonNull(timeout);
         long budget=timeout.toNanos();
@@ -213,7 +230,7 @@ public final class DeduplicationCoordinator implements FileStorage {
                 // Retain exclusive ownership if an adapter fails to close.
             }
             ownership.close();
-        } catch (IOException | RuntimeException failure) {
+        } catch (IOException | RuntimeException | Error failure) {
             closeFailure = new IOException("Storage shutdown failed",failure);
             throw failure;
         }

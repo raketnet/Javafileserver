@@ -3,7 +3,7 @@ package dk.dc.riddler.core.cas;
 /** Bounded, infrastructure-neutral observations. No identifiers or payloads. */
 @FunctionalInterface
 public interface CasTelemetry {
-    enum Stage { CANDIDATE_WRITE, COMPARE, DB_READ, DB_MUTATE, DB_LOCK_WAIT, PUBLISH_NEW, ATTACH }
+    enum Stage { CANDIDATE_WRITE, COMPARE, DB_READ, DB_MUTATE, DB_POOL_WAIT, DB_LOCK_WAIT, PUBLISH_NEW, ATTACH }
     enum Outcome { SUCCESS, FAILURE }
     CasTelemetry NONE = (stage,outcome,nanos) -> {};
     void record(Stage stage, Outcome outcome, long nanos);

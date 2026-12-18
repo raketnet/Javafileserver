@@ -31,6 +31,11 @@ classDiagram
   Application --> ServerConfig
   Application --> ServerLifecycle
   ServerLifecycle --> FileController
+  ServerLifecycle --> SecuredFileController
+  SecuredFileController --> SecuredFileService
+  SecuredFileService --> FileService
+  FileController --> FileHttpResponses
+  SecuredFileController --> FileHttpResponses
   ServerLifecycle --> HealthController
   ServerLifecycle --> OpenApiController
   ServerLifecycle --> ExceptionMapper
@@ -77,9 +82,20 @@ FileService contains transport-independent use cases and depends only on core. I
 
 Application reads configuration, discovers providers and starts ServerLifecycle. Javalin 7.3.0 uses Jetty 12. Controllers register routes and exception handlers inside Javalin.create configuration and delegate use cases to FileService. ServerLifecycle owns the Javalin instance and storage, stops HTTP before closing storage, and attempts cleanup on startup failure. The HTTP routes and deployment environment keys remain unchanged.
 
+## Optional capabilities and telemetry
+
+FilePageReader is an optional cursor capability, independent of the base
+FileStorage operations. SharedFilePageReader is the tenant-scoped catalog
+port. Cursor pagination does not provide a cross-request snapshot.
+HTTP representation helpers remain package-private; the secured controller
+performs authorization before invoking shared parsing and response logic.
+HttpTelemetry and HttpTelemetrySource are framework-free composition ports;
+only the server observes HTTP and the composed runtime owns the registry.
+Storage adapters and application services do not consume HTTP telemetry.
+
 ## Automated architecture and HTTP tests
 
-ArchUnit checks dependency boundaries and package cycles. HTTP integration tests use the real Javalin server and discover built-in providers; the filesystem provider runs in an isolated temporary directory. Programmatic server configuration supports port 0 for test isolation; environment configuration still requires a fixed valid port. CI reports Docker diagnostics. Testcontainers 1.21.4 addresses Docker API compatibility. CI also exercises the packaged executable JAR, checks packaged provider descriptors and performs a filesystem upload/download/delete roundtrip.
+18 ArchUnit rules check dependency boundaries, package cycles, internal HTTP helpers, processing isolation and HTTP telemetry isolation. HTTP integration tests use the real Javalin server and discover built-in providers; the filesystem provider runs in an isolated temporary directory. Programmatic server configuration supports port 0 for test isolation; environment configuration still requires a fixed valid port. CI reports Docker diagnostics. Testcontainers 1.21.4 addresses Docker API compatibility. CI also exercises the packaged executable JAR, checks packaged provider descriptors and performs a filesystem upload/download/delete roundtrip.
 
 ## Composed and CAS extensions
 

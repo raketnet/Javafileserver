@@ -1,0 +1,50 @@
+name: Phase 9 storage baseline
+on:
+  push:
+    branches: [phase-9-performance-readiness]
+    paths:
+      - '.github/workflows/storage-performance.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: temurin
+          cache: maven
+      - name: Paired closed-loop comparisons
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p benchmark-results
+          { git rev-parse HEAD; java -version; lscpu; free -m; df -T .; docker version; } > benchmark-results/environment.txt 2>&1
+          for bytes in 1048576 10485760; do
+            for workers in 4 8; do
+              for duplicates in 0 100; do
+                for trial in 1 2; do
+                if [[ "$trial" == 1 ]]; then profiles=(cas cas-s3); else profiles=(cas-s3 cas); fi
+                for profile in "${profiles[@]}"; do
+                  label="$profile-b$bytes-w$workers-d$duplicates-t$trial"
+                  mvn -B -pl riddler-integration-tests -am test -Dtest=UploadBenchmarkTest#optInCasBaseline -Dsurefire.failIfNoSpecifiedTests=false -Driddler.benchmark=true -Dbench.profile="$profile" -Dbench.bytes="$bytes" -Dbench.workers="$workers" -Dbench.admission="$workers" -Dbench.operations=100 -Dbench.duplicates="$duplicates" -Dbench.seed=42 -DargLine=-Xmx512m -Dbench.metrics.port=19091 2>&1 | tee "benchmark-results/$label.log"
+                  cp riddler-integration-tests/target/benchmark-upload.csv "benchmark-results/$label.csv"
+                  cp riddler-integration-tests/target/benchmark-metrics-before.prom "benchmark-results/$label-before.prom"
+                  cp riddler-integration-tests/target/benchmark-metrics-after.prom "benchmark-results/$label-after.prom"
+                done
+                done
+              done
+            done
+          done
+          grep -H -E 'closed-loop CAS Settings|CAS_PROCESS_DELTA|CAS_BENCH_PROFILE' benchmark-results/*.log | tee benchmark-results/summary.txt
+          test "$(find benchmark-results -name '*.csv' | wc -l)" -eq 32
+          python3 scripts/summarize-cas-metrics.py benchmark-results | tee benchmark-results/stage-summary.csv
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: phase-9-storage-baseline
+          path: benchmark-results/

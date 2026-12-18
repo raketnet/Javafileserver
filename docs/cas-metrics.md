@@ -62,3 +62,56 @@ previously present object or reclaimed bytes. Batch duration includes catalog
 access and remote calls; it is not backlog size. No tenant or blob identifiers
 are tags. CI #104 passed instrumentation regression coverage. Sustained sweep
 cost and backlog measurement remain open. Local CAS does not schedule this worker.
+
+
+## JVM and HTTP observations
+
+When Prometheus export is enabled, the composed runtime registers JVM
+memory, GC, thread and processor metrics using Micrometer binders. The GC
+binder is explicitly closed during shutdown. The server observes HTTP
+requests through a framework-free telemetry port with fixed operation and
+status categories, using the matched route rather than the raw URL.
+No filenames, headers, tenant identifiers or file identifiers are tags.
+HTTP handler completion is not proof of response delivery.
+
+The runtime owns the telemetry registry; consumers borrow the sink.
+Repeated restart tests cover registry use, metrics listener reuse, database
+session release and the local cleanup worker. Backlog, pool occupancy and
+remote export remain unqualified. Do not expose the diagnostic listener
+through the public reverse proxy.
+
+
+### Phase 9.8 verification
+
+Revision 9fdf00b6 passed full Maven CI (50254040417), Linux container
+lifecycle (50254040376), REST CAS (50254040335), REST CAS-S3 (50254040329),
+REST filesystem (50254040349) and both restore profiles (50254040519).
+The last two workflows passed after retrying Maven Central HTTP 429 failures.
+
+HTTP observations cover the Javalin handler lifecycle. The active gauge
+counts admitted observations between before/after hooks, not open sockets
+or outstanding network transfers. Timers expose count and cumulative
+duration for 10 operation categories and 6 status classes (60 combinations);
+they do not expose exact status codes or request-specific labels. Tests
+cover mapped 400/500 responses, overlapping handlers, client disconnect,
+bounded categories and registry scrape output. This is not a guarantee of
+wire-level latency, transfer completion or instrumentation of every rejected
+connection. HTTP histograms and latency SLOs remain unqualified.
+
+Example PromQL (single local scrape target):
+
+- Request rate: `sum(rate(riddler_http_request_duration_seconds_count[5m]))`
+- Server error rate: `sum(rate(riddler_http_request_duration_seconds_count{status="server_error"}[5m]))`
+- Mean handler duration: `sum(rate(riddler_http_request_duration_seconds_sum[5m])) / sum(rate(riddler_http_request_duration_seconds_count[5m]))`
+- Active observations: `riddler_http_requests_active`
+
+Keep export opt-in and loopback-only. Do not interpret absence of errors
+during a zero-traffic window as a successful request rate. No new framework,
+global registry, remote exposure or production SLA is introduced.
+
+Additional regression tests at cb37a54 cover byte-identical 128 KiB streamed
+responses, balanced active observations and exceptions from both telemetry
+callbacks without changing successful or mapped-error HTTP responses.
+CI verification of these additional cases is pending. The tests do not
+establish network delivery timing or prove recovery from arbitrary sink
+state corruption.

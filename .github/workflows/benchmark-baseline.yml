@@ -1,0 +1,80 @@
+name: JMH baseline
+on:
+  push:
+    branches: [phase-9-performance-readiness]
+    paths:
+      - '.github/workflows/benchmark-baseline.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  baseline:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - run: mvn -B -Pbenchmarks -pl riddler-benchmarks -am clean verify
+      - name: Record environment
+        run: |
+          mkdir -p benchmark-results/tmp
+          {
+            git rev-parse HEAD
+            java -version
+            mvn -version
+            uname -a
+            lscpu
+            free -h
+            findmnt -T "$PWD/benchmark-results/tmp"
+            df -h "$PWD/benchmark-results/tmp"
+          } > benchmark-results/environment.txt 2>&1
+      - name: Run full JMH baseline
+        shell: bash
+        run: |
+          set -o pipefail
+          JAR=riddler-benchmarks/target/riddler-benchmarks-3.0.0-SNAPSHOT-benchmarks.jar
+          java -jar "$JAR" '.*(ProtocolBenchmark|FilesystemBenchmark).*' \
+            -t 1 -foe true -prof gc -jvmArgsAppend "-Djava.io.tmpdir=$PWD/benchmark-results/tmp" \
+            -rf json -rff benchmark-results/jmh-baseline.json | tee benchmark-results/jmh.log
+      - name: Validate result coverage
+        run: |
+          python3 - <<'PY'
+          import json, math
+          from pathlib import Path
+          rows = json.loads(Path("benchmark-results/jmh-baseline.json").read_text())
+          methods = {
+              "ProtocolBenchmark.encodeRequest": ("bytes", ("4096", "1048576", "10485760")),
+              "ProtocolBenchmark.decodeRequest": ("bytes", ("4096", "1048576", "10485760")),
+              "ProtocolBenchmark.sha256": ("bytes", ("4096", "1048576", "10485760")),
+              "ProtocolBenchmark.parseResponse": ("characters", ("128", "4096")),
+              "ProtocolBenchmark.encodeResponse": ("characters", ("128", "4096")),
+          }
+          for name in ("boundedCopy", "streamSha256", "readBlob", "verifyBlob", "publishAndDelete"):
+              methods["FilesystemBenchmark." + name] = ("bytes", ("4096", "1048576", "10485760"))
+          expected = {(name, key, value) for name, (key, values) in methods.items() for value in values}
+          actual = set()
+          for row in rows:
+              name = ".".join(row["benchmark"].split(".")[-2:])
+              key, value = next(iter(row["params"].items()))
+              actual.add((name, key, value))
+              assert row["forks"] == 2 and row["warmupIterations"] == 3 and row["measurementIterations"] == 5
+              assert row["threads"] == 1
+              assert math.isfinite(row["primaryMetric"]["score"])
+              assert math.isfinite(row["secondaryMetrics"]["gc.alloc.rate.norm"]["score"])
+              assert row["primaryMetric"]["scoreUnit"] == "us/op"
+          assert actual == expected and len(rows) == len(expected), (actual ^ expected, len(rows))
+          print(f"Validated {len(rows)} benchmark scenarios")
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: jmh-baseline
+          path: |
+            benchmark-results/environment.txt
+            benchmark-results/jmh-baseline.json
+            benchmark-results/jmh.log
+          if-no-files-found: warn

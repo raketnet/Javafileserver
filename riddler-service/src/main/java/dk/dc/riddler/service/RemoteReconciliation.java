@@ -47,7 +47,7 @@ public final class RemoteReconciliation {
                 ownership.ensureHeld();
                 failed++;
                 System.getLogger(getClass().getName()).log(System.Logger.Level.WARNING,
-                        "Remote reconciliation delete failed",e);
+                        "Remote reconciliation delete failed (details suppressed)");
             }
         }
         return new GarbageCollector.Batch(completed,0,failed);

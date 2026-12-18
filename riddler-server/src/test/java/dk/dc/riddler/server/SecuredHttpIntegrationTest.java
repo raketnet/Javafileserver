@@ -40,7 +40,7 @@ class SecuredHttpIntegrationTest {
         app.start(0);
         try(var client=HttpClient.newHttpClient()){
             String base="http://localhost:"+app.port()+"/api/v1/files";
-            for(String[] route:new String[][]{{"GET",""},{"GET","/invalid"},{"GET","/invalid/metadata"},{"POST",""},{"DELETE","/invalid"}}){
+            for(String[] route:new String[][]{{"GET",""},{"GET","/page?cursor=invalid"},{"GET","/invalid"},{"GET","/invalid/metadata"},{"POST",""},{"DELETE","/invalid"}}){
                 for(String token:new String[]{"","bad","empty","foreign"}){
                     var request=HttpRequest.newBuilder(URI.create(base+route[1]))
                             .method(route[0],HttpRequest.BodyPublishers.noBody());
@@ -59,8 +59,8 @@ class SecuredHttpIntegrationTest {
             assertEquals(200,client.send(HttpRequest.newBuilder(URI.create(base))
                     .header("Authorization","Bearer reader").GET().build(),HttpResponse.BodyHandlers.ofString()).statusCode());
             assertEquals(1,calls.get());
-            assertEquals(10,java.util.Collections.frequency(audit,SecurityAudit.Outcome.INVALID_CREDENTIALS));
-            assertEquals(11,java.util.Collections.frequency(audit,SecurityAudit.Outcome.DENIED));
+            assertEquals(12,java.util.Collections.frequency(audit,SecurityAudit.Outcome.INVALID_CREDENTIALS));
+            assertEquals(13,java.util.Collections.frequency(audit,SecurityAudit.Outcome.DENIED));
             assertEquals(1,java.util.Collections.frequency(audit,SecurityAudit.Outcome.GRANTED));
         } finally {app.stop();}
     }

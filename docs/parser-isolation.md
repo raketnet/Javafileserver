@@ -97,9 +97,9 @@ it is not per-launch attestation.
 - Full Maven/parser CI #234 and Docker/rootless Podman effective policy
   qualification #6 passed at 1e26579.
 - Live ClamAV qualification #3 passed at 6e95a5b.
-- Subsequent lifecycle and lease changes require fresh CI. At 3997893,
-  CI #240 and container qualification #10 are pending.
-- Cross-JVM lease regression is implemented but not yet verified.
+- Container qualification #10 passed at 3997893, including the updated
+  lifecycle and cross-JVM lease regression.
+- Full Maven/parser CI #241 passed at 8aa8ee2; PR #8 merged to master.
 
 Before production activation, qualify the exact target host and image, pin
 the base image digest, validate dedicated account/runtime configuration and

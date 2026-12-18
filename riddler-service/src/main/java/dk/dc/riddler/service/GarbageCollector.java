@@ -52,7 +52,7 @@ public final class GarbageCollector implements AutoCloseable {
                     s.pinned()+result.pinned(),s.failed()+result.failed(),s.runFailures()));
         } catch (IOException | RuntimeException e) {
             stats.updateAndGet(s -> new Statistics(s.runs()+1,s.completed(),s.pinned(),s.failed(),s.runFailures()+1));
-            LOG.log(System.Logger.Level.WARNING,"CAS garbage collection run failed",e);
+            LOG.log(System.Logger.Level.WARNING,"CAS garbage collection run failed (details suppressed)");
         }
     }
 

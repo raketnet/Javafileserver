@@ -1,0 +1,73 @@
+name: PostgreSQL catalog baseline
+on:
+  push:
+    branches: [phase-9-performance-readiness]
+    paths:
+      - '.github/workflows/postgres-catalog-baseline.yml'
+      - 'benchmarks/postgres/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  cas:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: riddler
+          POSTGRES_USER: riddler
+          POSTGRES_PASSWORD: local-dev-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U riddler -d riddler"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - run: mvn -B -pl riddler-server -am clean package -DskipTests
+      - name: Measure catalog plans
+        shell: bash
+        env:
+          DB_USER: riddler
+          DB_PASSWORD: local-dev-only
+          CAS_SINGLE_HOST: 'true'
+          CAS_TENANT_ID: 11111111-1111-4111-8111-111111111111
+        run: |
+          set -euo pipefail
+          mkdir -p postgres-results
+          export PGPASSWORD="$DB_PASSWORD"
+          root=$(mktemp -d)
+          trap 'rm -rf "$root"' EXIT
+          JAR=riddler-server/target/riddler-server-3.0.0-SNAPSHOT.jar
+          psql -h 127.0.0.1 -U riddler -d riddler -c 'SELECT version()' >postgres-results/environment.txt
+          lscpu >>postgres-results/environment.txt
+          free -m >>postgres-results/environment.txt
+          for rows in 10000 100000 1000000; do
+            db="catalog_$rows"
+            createdb -h 127.0.0.1 -U riddler "$db"
+            export DB_URL="jdbc:postgresql://127.0.0.1:5432/$db"
+            export STORAGE_PATH="$root/$rows"
+            mkdir -p "$STORAGE_PATH"
+            java -cp "$JAR" dk.dc.riddler.composed.CasStorageProvider initialize
+            psql -X -h 127.0.0.1 -U riddler -d "$db" -v rows="$rows" -f benchmarks/postgres/catalog-fixture.sql
+            actual=$(psql -XAt -h 127.0.0.1 -U riddler -d "$db" -c 'SELECT count(*) FROM riddler_cas_reference')
+            test "$actual" -eq "$((rows/2))"
+            for run in 1 2 3; do
+              psql -XAt -h 127.0.0.1 -U riddler -d "$db" -v deep_offset="$((rows/2-97))" -f benchmarks/postgres/catalog-plans.sql >"postgres-results/plans-$rows-$run.txt"
+            done
+          done
+          python3 benchmarks/postgres/summarize-plans.py postgres-results
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: postgres-catalog-baseline
+          path: postgres-results/
