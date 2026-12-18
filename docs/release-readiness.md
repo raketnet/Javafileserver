@@ -63,3 +63,24 @@ qualification or an SLA.
 - Linux service deployment example (unqualified).
 Known limitations: single coordinator, loopback HTTP, no production parser
 activation, no production SLA, and all outstanding gates above.
+
+## Release operator checklist
+
+Preparation committed, execution pending:
+
+- [ ] Select release version and first-party license with the repository owner.
+- [ ] Record clean source revision; run full CI and architecture checks once.
+- [ ] Resolve runtime dependency inventory, SBOM, notices and security findings.
+- [ ] Inspect existing shaded JAR with scripts/inventory-release-artifact.py.
+- [ ] Package the approved artifact using scripts/package-release.py; record
+  source provenance independently of the supplied commit claim.
+- [ ] Verify archive checksum and manifest; inspect all packaged files.
+- [ ] Qualify systemd installation, upgrade and rollback on a disposable target.
+- [ ] Verify startup/shutdown logs and secret canaries, including third-party logs.
+- [ ] Run representative mixed traffic and shutdown/restore drills.
+- [ ] Complete soak and performance report against agreed thresholds.
+- [ ] Approve remaining risks, sign off and publish the versioned artifact.
+
+Record each gate's date, exact artifact digest, environment, commands, evidence
+location, result, reviewer and deviations. Missing evidence means pending,
+not passed. No release tag or production approval is created by this checklist.
