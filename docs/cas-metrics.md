@@ -64,26 +64,18 @@ are tags. CI #104 passed instrumentation regression coverage. Sustained sweep
 cost and backlog measurement remain open. Local CAS does not schedule this worker.
 
 
-## Phase 9.8 observability review
+## JVM and HTTP observations
 
-Retain the runtime-owned registry and fixed-enum telemetry port. The local
-diagnostic listener is deliberately separate from public HTTP; do not broaden
-its bind address or expose it through the public reverse proxy.
+When Prometheus export is enabled, the composed runtime registers JVM
+memory, GC, thread and processor metrics using Micrometer binders. The GC
+binder is explicitly closed during shutdown. The server observes HTTP
+requests through a framework-free telemetry port with fixed operation and
+status categories, using the matched route rather than the raw URL.
+No filenames, headers, tenant identifiers or file identifiers are tags.
+HTTP handler completion is not proof of response delivery.
 
-First candidate: register JVM memory, GC, thread and processor metrics using
-existing Micrometer binders in the composed runtime only. Prefer enabling
-these when Prometheus export is explicitly configured. GC notification
-listeners must be explicitly closed on startup failure and normal shutdown;
-registry closure alone is not assumed to release binder resources. Verify
-repeated startup/shutdown and scrape output without relying on GC timing.
-
-HTTP request metrics require separate server-layer instrumentation with
-fixed route templates and bounded outcomes, never raw URLs, filenames,
-headers, tenant IDs or file IDs. Storage stream duration is not HTTP latency.
-Backlog gauges must not execute unbounded catalog queries on scrape or
-interfere with recovery. Existing cleanup attempt counts are not backlog
-or reclaimed bytes. Pool acquisition timing is not pool occupancy.
-
-Review startup failure handling, scrape resource limits and logging behavior
-before adding more metrics. Do not change production defaults or add a new
-observability framework without qualification.
+The runtime owns the telemetry registry; consumers borrow the sink.
+Repeated restart tests cover registry use, metrics listener reuse, database
+session release and the local cleanup worker. Backlog, pool occupancy and
+remote export remain unqualified. Do not expose the diagnostic listener
+through the public reverse proxy.
