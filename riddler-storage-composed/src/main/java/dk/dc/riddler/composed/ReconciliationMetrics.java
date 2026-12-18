@@ -28,7 +28,7 @@ final class ReconciliationMetrics {
     private static void safely(Runnable action) {
         try { action.run(); }
         catch(RuntimeException e) {
-            System.getLogger(ReconciliationMetrics.class.getName()).log(System.Logger.Level.WARNING,"Reconciliation metrics failed",e);
+            System.getLogger(ReconciliationMetrics.class.getName()).log(System.Logger.Level.WARNING,"Reconciliation metrics failed (details suppressed)");
         }
     }
 }
