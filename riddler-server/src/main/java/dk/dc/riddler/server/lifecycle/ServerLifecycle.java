@@ -66,11 +66,25 @@ public final class ServerLifecycle implements AutoCloseable {
             app.start("127.0.0.1", config.port());
             return new ServerLifecycle(app, storage);
         } catch (Exception | Error failure) {
-            if (app != null) {
-                try { app.stop(); } catch (Exception cleanup) { failure.addSuppressed(cleanup); }
-            }
-            try { storage.close(); } catch (Exception cleanup) { failure.addSuppressed(cleanup); }
+            cleanupFailedStartup(app == null ? null : app::stop, storage, failure);
             throw failure;
+        }
+    }
+
+    /** Preserve storage ownership if HTTP termination cannot be established. */
+    static void cleanupFailedStartup(Runnable stopHttp, FileStorage storage, Throwable failure) {
+        if (stopHttp != null) {
+            try {
+                stopHttp.run();
+            } catch (RuntimeException | Error cleanup) {
+                if (cleanup != failure) failure.addSuppressed(cleanup);
+                return;
+            }
+        }
+        try {
+            storage.close();
+        } catch (Exception | Error cleanup) {
+            if (cleanup != failure) failure.addSuppressed(cleanup);
         }
     }
 
