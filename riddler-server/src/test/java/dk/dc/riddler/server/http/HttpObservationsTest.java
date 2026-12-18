@@ -124,6 +124,60 @@ class HttpObservationsTest {
     }
 
     @Test
+    void disconnectedClientDoesNotLeaveHandlerObservationActive() throws Exception {
+        var active = new AtomicInteger();
+        var entered = new java.util.concurrent.CountDownLatch(1);
+        var release = new java.util.concurrent.CountDownLatch(1);
+        var completed = new LinkedBlockingQueue<Observation>();
+        HttpTelemetry telemetry = new HttpTelemetry() {
+            public void started() { active.incrementAndGet(); }
+            public void completed(Operation operation, Status status, long nanos) {
+                active.decrementAndGet();
+                completed.add(new Observation(operation, status, nanos));
+            }
+        };
+        var app = Javalin.create(c -> {
+            HttpObservations.register(c, telemetry);
+            c.routes.get("/api/v1/files/{id}", ctx -> {
+                entered.countDown();
+                if (!release.await(10, TimeUnit.SECONDS)) {
+                    throw new IllegalStateException("Test release timed out");
+                }
+                ctx.result("response");
+            });
+        });
+        app.start("127.0.0.1", 0);
+        try {
+            try (var socket = new java.net.Socket("127.0.0.1", app.port())) {
+                socket.setSoLinger(true, 0);
+                socket.getOutputStream().write(
+                        ("GET /api/v1/files/disconnected HTTP/1.1\r\n"
+                        + "Host: localhost\r\nConnection: close\r\n\r\n")
+                        .getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+                socket.getOutputStream().flush();
+                assertTrue(entered.await(5, TimeUnit.SECONDS));
+                assertEquals(1, active.get());
+            }
+            // Closing with zero linger resets the connection before the handler returns.
+            // This measures handler completion, not successful delivery of the response.
+            release.countDown();
+            var observation = completed.poll(5, TimeUnit.SECONDS);
+            assertNotNull(observation, "Disconnected request left an active observation");
+            assertEquals(HttpTelemetry.Operation.DOWNLOAD, observation.operation());
+            assertEquals(0, active.get());
+            assertTrue(completed.isEmpty());
+            try (var client = HttpClient.newHttpClient()) {
+                assertRequest(client, "http://127.0.0.1:" + app.port() + "/api/v1/files/recovery",
+                        200, HttpTelemetry.Operation.DOWNLOAD, HttpTelemetry.Status.SUCCESS,
+                        completed, active);
+            }
+        } finally {
+            release.countDown();
+            app.stop();
+        }
+    }
+
+    @Test
     void unknownPathsNeverBecomeMetricCategories() {
         assertEquals(HttpTelemetry.Operation.OTHER, HttpObservations.operation("GET", "/secret/file"));
         assertEquals(HttpTelemetry.Operation.OTHER, HttpObservations.operation("GET", null));
