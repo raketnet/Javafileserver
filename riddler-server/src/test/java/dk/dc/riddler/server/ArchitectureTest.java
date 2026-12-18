@@ -82,6 +82,20 @@ class ArchitectureTest {
             .that().resideOutsideOfPackages("dk.dc.riddler.security.jwt..", "dk.dc.riddler.server.lifecycle..")
             .should().dependOnClassesThat().resideInAPackage("dk.dc.riddler.security.jwt..");
 
+    @ArchTest static final ArchRule storageAdaptersDoNotObserveHttp = noClasses()
+            .that().resideInAnyPackage("dk.dc.riddler.filesystem..", "dk.dc.riddler.postgres..",
+                    "dk.dc.riddler.s3..", "dk.dc.riddler.service..")
+            .should().dependOnClassesThat().haveNameMatching("dk\\.dc\\.riddler\\.core\\.HttpTelemetry.*");
+
+    @ArchTest static final ArchRule httpResponseHelpersAreInternal = classes()
+            .that().haveFullyQualifiedName("dk.dc.riddler.server.http.FileHttpResponses")
+            .should().notBePublic();
+
+    @ArchTest static final ArchRule coreDoesNotDependOnProcessingAdapters = noClasses()
+            .that().resideInAPackage("dk.dc.riddler.core..")
+            .should().dependOnClassesThat().resideInAnyPackage("dk.dc.riddler.processing..",
+                    "dk.dc.riddler.parser..", "org.apache.tika..", "org.apache.poi..", "org.apache.pdfbox..");
+
     @ArchTest static final ArchRule noCycles = slices()
             .matching("dk.dc.riddler.(*)..").should().beFreeOfCycles();
 }
