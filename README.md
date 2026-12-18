@@ -262,6 +262,8 @@ credentials instead of the development defaults.
 ## Operations and documentation
 
 - [Deployment and operations](docs/deployment-operations.md) and [CAS metrics](docs/cas-metrics.md)
+- [Linux service installation](docs/linux-installation.md) (candidate, not qualified)
+- [Release readiness and remaining gates](docs/release-readiness.md)
 
 - [Architecture](docs/architecture.md) and [storage contract](docs/storage-contract.md)
 - [Composed storage](docs/composed-storage.md), [CAS storage](docs/cas-storage.md),
