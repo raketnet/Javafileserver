@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-label="Riddler file server">
+<rect width="256" height="256" rx="45" fill="#062951"/>
+<g fill="white">
+<path d="M75 48h125q16 0 16 16v39q0 17-17 17H78q-17 0-17-17V75q0-7 6-13l18-14z"/>
+<rect x="69" y="75" width="139" height="37" rx="9" fill="#062951"/>
+<path d="M93 126h106q17 0 17-12v48q0 17-17 17H93z"/>
+<rect x="92" y="134" width="116" height="37" rx="9" fill="#062951"/>
+<rect x="81" y="85" width="53" height="6" rx="3"/><rect x="81" y="97" width="40" height="6" rx="3"/>
+<circle cx="176" cy="93" r="5.5"/><circle cx="193" cy="93" r="5.5"/><circle cx="176" cy="151" r="5.5"/><circle cx="193" cy="151" r="5.5"/>
+<path d="M40 128h34q8 0 14 6l12 12h42q13 0 10 13l-15 45q-3 10-13 10H40q-12 0-12-12v-62q0-12 12-12z" stroke="#062951" stroke-width="5"/>
+<path d="M40 136h34q5 0 9 4l10 10H49q-8 0-11 8l-3 11v-28q0-5 5-5z" fill="#062951"/>
+<path d="M60 174l15-17 15 17H80v25H70v-25zM95 158h10v25h10l-15 17-15-17h10z" fill="#062951"/>
+</g></svg>
