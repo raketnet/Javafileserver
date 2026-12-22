@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/assets/riddler-icon.svg" alt="Riddler file server logo" width="128" height="128">
+</p>
+
 # Riddler — Modular Java File Storage
 
 Riddler is a lightweight REST file server and embeddable Java storage engine.
